@@ -15,5 +15,6 @@ __pycache__/
 venv/
 .model-cache/
 .data-cache/
+.deployxa/
 .source-cache/
 artifacts/alien-source/

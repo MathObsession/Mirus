@@ -61,7 +61,14 @@ export async function runSandboxAction(action: "start" | "build" | "test", sessi
   if (action === "start" || action === "build" || action === "test") {
     for (const file of files) await sandbox.files.write(`${workspace}/${file.path}`, file.content);
   }
-  const result = await sandbox.commands.run(`python3 /data/home/mirus-agent/sandbox_helper.py --action ${action === "start" ? "scaffold" : action} --workspace ${workspace}`, { timeoutMs: 300_000 });
+  let result: { exitCode: number; stdout: string; stderr: string };
+  try {
+    result = await sandbox.commands.run(`python3 /data/home/mirus-agent/sandbox_helper.py --action ${action === "start" ? "scaffold" : action} --workspace ${workspace}`, { timeoutMs: 300_000 });
+  } catch (error) {
+    if (errorCode(error) !== "command_exit") throw error;
+    const failure = error as { exitCode?: number; stdout?: string; stderr?: string };
+    result = { exitCode: failure.exitCode ?? 1, stdout: failure.stdout ?? "", stderr: failure.stderr ?? "" };
+  }
   let parsed: { ok?: boolean; logs?: string[]; helper?: string; files?: ProjectFile[] } | null = null;
   try { parsed = JSON.parse(result.stdout) as { ok?: boolean; logs?: string[]; helper?: string; files?: ProjectFile[] }; } catch { /* return raw bounded logs */ }
   return {

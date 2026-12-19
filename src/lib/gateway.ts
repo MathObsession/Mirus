@@ -1,4 +1,5 @@
 import type { Blueprint, ProjectFile } from "@/lib/types";
+import { safeProjectFiles } from "@/lib/requestSecurity";
 
 export async function gatewayRequest<T>(path: string, body?: unknown, timeout = 90_000): Promise<T> {
   const base = process.env.C1_BLOOM_SERVER_URL?.replace(/\/$/, "");
@@ -29,5 +30,6 @@ export function blueprintContext(blueprint: Blueprint) {
 export async function gatewayChat(blueprint: Blueprint, files: ProjectFile[], message: string) {
   const value = await gatewayRequest<{ answer?: string; edit?: { path: string; content: string; summary?: string } }>("/chat", { blueprint: blueprintContext(blueprint), files, message });
   if (typeof value.answer !== "string") throw new Error("Remote chat returned no answer.");
-  return { ...value, answer: value.answer.slice(0, 5000), source: "gateway" as const };
+  const edit = value.edit && safeProjectFiles([value.edit]) ? { ...value.edit, summary: String(value.edit.summary ?? "Suggested project edit").slice(0, 180) } : undefined;
+  return { answer: value.answer.slice(0, 5000), edit, source: "gateway" as const };
 }

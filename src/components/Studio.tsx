@@ -220,9 +220,14 @@ export default function Studio() {
   async function draftPrompt() {
     if (draftingPrompt) return;
     setDraftingPrompt(true);
-    setDraftedPrompt(buildEngineeringPrompt(blueprint, sparkPaired ? customSpark : ""));
-    notify("LOCAL BUILD BRIEF READY");
-    setDraftingPrompt(false);
+    try {
+      const response = await fetch("/api/draft-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ blueprint, customSpark: sparkPaired ? customSpark : "" }) });
+      const value = await response.json() as { prompt?: string; source?: string };
+      if (!response.ok || !value.prompt) throw new Error("Draft unavailable");
+      setDraftedPrompt(value.prompt);
+      notify(value.source === "gateway" ? "C1 BLOOM BUILD BRIEF READY" : "LOCAL BUILD BRIEF READY");
+    } catch { setDraftedPrompt(buildEngineeringPrompt(blueprint, sparkPaired ? customSpark : "")); notify("LOCAL BUILD BRIEF READY"); }
+    finally { setDraftingPrompt(false); }
   }
 
   async function exportZip() {

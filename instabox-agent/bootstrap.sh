@@ -18,10 +18,13 @@ else
   printf '%s\n' 'Isolated build runner: bubblewrap unavailable; scaffold works and build/test will stay disabled.'
 fi
 
-MODEL_PATH="${MIRUS_SANDBOX_SMALL_MODEL:-}"
+MODEL_PATH="${MIRUS_SANDBOX_SMALL_MODEL:-${SANDBOX_SMALL_MODEL:-/data/home/models/mirus-sandbox-helper.gguf}}"
 MODEL_URL="${MIRUS_SANDBOX_SMALL_MODEL_URL:-}"
 LLAMA_URL="${MIRUS_LLAMA_SERVER_URL:-}"
 LLAMA_SERVER="${MIRUS_LLAMA_SERVER_BIN:-llama-server}"
+if ! command -v "$LLAMA_SERVER" >/dev/null 2>&1 && [[ -x /data/home/mirus-agent/llama/llama-server ]]; then
+  LLAMA_SERVER="/data/home/mirus-agent/llama/llama-server"
+fi
 if [[ -n "$LLAMA_URL" && ! -x "$LLAMA_SERVER" && ! -x "/data/home/mirus-agent/llama-server" ]]; then
   curl --fail --location --retry 3 --silent --show-error "$LLAMA_URL" -o /data/home/mirus-agent/llama-server
   chmod 0755 /data/home/mirus-agent/llama-server
@@ -36,7 +39,7 @@ if [[ -n "$MODEL_URL" ]]; then
 fi
 if [[ -n "$MODEL_PATH" && -f "$MODEL_PATH" ]] && command -v "$LLAMA_SERVER" >/dev/null 2>&1; then
   if ! curl --silent --fail http://127.0.0.1:10010/health >/dev/null 2>&1; then
-    nohup "$LLAMA_SERVER" --model "$MODEL_PATH" --host 127.0.0.1 --port 10010 --parallel 1 --ctx-size 4096 -ngl 0 \
+    nohup "$LLAMA_SERVER" --model "$MODEL_PATH" --alias mirus-sandbox-helper --host 127.0.0.1 --port 10010 --parallel 1 --ctx-size 4096 -ngl 0 \
       >/data/home/mirus-agent/llama-server.log 2>&1 </dev/null &
     for _ in $(seq 1 45); do
       if curl --silent --fail http://127.0.0.1:10010/health >/dev/null 2>&1; then break; fi

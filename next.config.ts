@@ -3,6 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  output: "standalone",
+  cacheMaxMemorySize: 8 * 1024 * 1024,
+  outputFileTracingIncludes: {
+    "/*": ["./artifacts/c1_bloom_bank.json", "./instabox-agent/bootstrap.sh", "./instabox-agent/sandbox_helper.py"],
+  },
   turbopack: { root: process.cwd() },
   async headers() {
     return [{

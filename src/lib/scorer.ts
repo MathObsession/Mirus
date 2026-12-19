@@ -160,7 +160,7 @@ async function readBank(): Promise<Blueprint[]> {
         domainTags,
         productDomain: "developer-tools",
         scope: primitiveCount <= 5 ? "48-HOUR MVP" : "MULTI-WEEK BUILD",
-        sampleFiles: starterFiles(title, thesis, core, modularExtensions),
+        get sampleFiles() { return starterFiles(title, thesis, core, modularExtensions); },
       } satisfies Blueprint];
     });
     if (!mapped.length) return mockBlueprints;

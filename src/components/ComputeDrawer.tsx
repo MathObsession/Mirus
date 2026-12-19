@@ -5,6 +5,7 @@ import { MdClose, MdContentCopy } from "react-icons/md";
 import type { ComputeMode, HealthStatus, WeeklyQuota } from "@/lib/types";
 import { emptyVault, loadVault, providerPresets, saveVault, type VaultSettings } from "@/lib/byokVault";
 import { useToast } from "@/components/ToastProvider";
+import CodeModeSelector from "@/components/CodeModeSelector";
 
 type Props = { health: HealthStatus; mode: ComputeMode; quota: WeeklyQuota | null; onMode: (mode: ComputeMode) => void; onClose: () => void };
 
@@ -47,7 +48,7 @@ export default function ComputeDrawer({ health, mode, quota, onMode, onClose }: 
 
       <section className="drawer-section">
         <div className="drawer-section-title">Active code mode</div>
-        <div className="sandbox-state"><span className="status-dot" />{mode.toUpperCase()}</div>
+        <CodeModeSelector mode={mode} health={health} quota={quota} onMode={onMode} />
         <p className="drawer-note">{mode === "host-pool-7" ? `${health.hostProviderCount}/7 server providers configured · ${quota?.remaining === 0 ? "weekly generation used" : "weekly generation available"}.` : mode === "byok" ? "Your key is sent only with a BYOK request and is never stored by Mirus." : mode === "dell-9b" ? "Mode 1 appears only while the Windows gateway reports safe low usage." : "The Mac model runs locally through Ollama."}</p>
       </section>
 

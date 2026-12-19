@@ -14,7 +14,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`. The current version makes no calls to hosted model APIs. Local health checks only inspect the local scorer bank and configured Ollama models. When Ollama is available, the local model turns your project focus into a plain-language app idea; without it, Mirus uses a spark-shaped local fallback.
+Open `http://localhost:3000`. Discovery ranking reads the bundled scorer bank without hosted model calls. Optional server settings enable hosted code generation and cloud sandboxes. When Ollama is available, the local model turns your project focus into a plain-language app idea; without it, Mirus uses a spark-shaped local fallback.
 
 ### Optional local Ollama models
 
@@ -51,7 +51,9 @@ The sampling pipeline uses the researchers' released pre-trained weights and kee
 
 The host pool is configured only on the Next.js server. It supports up to seven OpenAI-compatible providers with round-robin selection and failover. Provider keys never enter client bundles. One successful Host Pool project generation is allowed per rolling seven days; reservations are released when all providers fail. Set `QUOTA_REDIS_URL` and `QUOTA_REDIS_TOKEN` for persistence across Deployxa instances. Without Redis, the app uses `.data/weekly_quota.json`; free-tier ephemeral disks can reset that file after a restart.
 
-The Windows gateway files live in `inference-server/`. Copy them to `C:\Server\Mirus\inference-server`, install `inference-server/requirements.txt`, and point `PROMPT_CHAT_URL` at the local Ollama OpenAI-compatible endpoint. `setup_tailscale_funnel.ps1` configures keep-awake settings and Funnel after Tailscale has been authenticated. A 9B model is optional; Mode 1 stays hidden until the gateway reports a real low-usage 9B worker.
+The Windows gateway files live in `inference-server/`. Copy them to `C:\Server\Mirus\inference-server`, install `inference-server/requirements.txt`, and point `PROMPT_CHAT_URL` at the local Ollama OpenAI-compatible endpoint. `start_cloudflare_tunnel.ps1` exposes only the authenticated loopback gateway. All Windows files stay under `C:\Server`. A 9B model is optional; Mode 1 stays hidden until the gateway reports a real low-usage 9B worker.
+
+Cloudflare Quick Tunnels work without an account, but their URL changes when the process restarts and they do not support SSE. The app uses ordinary JSON requests for gateway chat. For production, create a named Cloudflare Tunnel with a public hostname pointing to `http://127.0.0.1:8000`, store its token in a restricted file inside `C:\Server`, and pass that file with `-TokenFile`. Set the resulting HTTPS origin as the server-only `C1_BLOOM_SERVER_URL`. See [Cloudflare tunnel setup](https://developers.cloudflare.com/tunnel/get-started/) and [Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
 The InstaBox integration provisions one `agent-browser` VM and gives every session a validated `/data/home/workspaces/<session_id>` directory. Build and test actions run through the allowlisted `sandbox_helper.py` with bubblewrap when available. If the API key is absent or the free tier is cooling down, Mirus keeps the simulated preview and local export controls available.
 
@@ -71,7 +73,10 @@ flowchart LR
   Studio --> Export[ZIP export and local folder sync]
   Studio --> Demo[Simulated sandbox checks]
   Pipeline[Scorer pipeline · frozen released weights] --> Bank
-  Studio -. later migration .-> Hosting[Phase 2 hosting and server setup]
+  Studio --> Hosting[Deployxa production hosting]
+  Studio --> Pool[Server-side provider pool]
+  Studio --> Gateway[Cloudflare Tunnel to Windows gateway]
+  Studio --> Sandbox[InstaBox isolated workspaces]
 ```
 
 | Part | Runs where | First-boot behavior |

@@ -36,13 +36,16 @@ export async function POST(request: NextRequest) {
   const blueprint = sanitizeProductValue(body.blueprint);
   const files = sanitizeProductValue(body.files ?? []);
   const message = sanitizeProductText(body.message);
-  const history = (body.messages ?? []).flatMap((turn) => turn && (turn.role === "assistant" || turn.role === "user") && typeof turn.content === "string"
+  const history = (Array.isArray(body.messages) ? body.messages : []).flatMap((turn) => turn && (turn.role === "assistant" || turn.role === "user") && typeof turn.content === "string"
     ? [{ role: turn.role as "assistant" | "user", content: sanitizeProductText(turn.content).slice(0, 1200) }]
     : []).slice(-6);
 
+  const byok = { provider: request.headers.get("x-byok-provider") ?? "", apiKey: request.headers.get("x-byok-api-key") ?? "", model: request.headers.get("x-byok-model") ?? "", baseUrl: request.headers.get("x-byok-base-url") ?? "" } satisfies ByokSettings;
+  if (byok.apiKey) {
+    try { return NextResponse.json(sanitizeProductValue({ ...(await chatWithByok(byok, blueprint, files, message)), source: "byok" })); }
+    catch { return NextResponse.json({ error: "byok_chat_failed", message: "Your provider could not complete this request. Check its settings and retry." }, { status: 502 }); }
+  }
   try {
-    const byok = { provider: request.headers.get("x-byok-provider") ?? "", apiKey: request.headers.get("x-byok-api-key") ?? "", model: request.headers.get("x-byok-model") ?? "", baseUrl: request.headers.get("x-byok-base-url") ?? "" } satisfies ByokSettings;
-    if (byok.apiKey) return NextResponse.json(sanitizeProductValue({ ...(await chatWithByok(byok, blueprint, files, message)), source: "byok" }));
     return NextResponse.json(sanitizeProductValue(await chatWithOllama(blueprint, files, message, history)));
   } catch {
     try {
