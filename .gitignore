@@ -16,5 +16,7 @@ venv/
 .model-cache/
 .data-cache/
 .deployxa/
+inference-server/start_cloudflare_tunnel.ps1
+inference-server/start_windows_prompt.ps1
 .source-cache/
 artifacts/alien-source/
