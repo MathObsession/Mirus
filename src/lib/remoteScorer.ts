@@ -12,6 +12,8 @@ export type LiveCombination = {
   blindSpotScore: number;
 };
 
+let lastScorerStatus = "idle";
+
 function scorerConfig() {
   const baseUrl = process.env.C1_BLOOM_SCORER_URL?.replace(/\/$/, "");
   const secret = process.env.C1_BLOOM_SCORER_SECRET;
@@ -22,9 +24,16 @@ export function isLiveScorerConfigured() {
   return Boolean(scorerConfig());
 }
 
+export function getLiveScorerStatus() {
+  return scorerConfig() ? lastScorerStatus : "not_configured";
+}
+
 async function scorerRequest<T>(path: string, body: unknown, timeout: number): Promise<T | null> {
   const config = scorerConfig();
-  if (!config) return null;
+  if (!config) {
+    lastScorerStatus = "not_configured";
+    return null;
+  }
   try {
     const response = await fetch(`${config.baseUrl}${path}`, {
       method: "POST",
@@ -34,9 +43,15 @@ async function scorerRequest<T>(path: string, body: unknown, timeout: number): P
       cache: "no-store",
       redirect: "error",
     });
-    if (!response.ok) return null;
-    return await response.json() as T;
-  } catch {
+    if (!response.ok) {
+      lastScorerStatus = `http_${response.status}`;
+      return null;
+    }
+    const value = await response.json() as T;
+    lastScorerStatus = "ok";
+    return value;
+  } catch (error) {
+    lastScorerStatus = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError") ? "timeout" : "network_error";
     return null;
   }
 }
@@ -60,13 +75,17 @@ export async function generateLiveBlueprint(topic: string, primitiveCount: numbe
   const candidate = response && typeof response === "object" && Array.isArray((response as { scores?: unknown[] }).scores)
     ? (response as { scores: unknown[] }).scores[0]
     : response;
-  return validCombination(candidate) ? candidate : null;
+  if (validCombination(candidate)) return candidate;
+  if (response) lastScorerStatus = "invalid_response";
+  return null;
 }
 
 export async function scoreLiveSpark(customSpark: string, primitiveCount: number) {
   const response = await scorerRequest<{ scores?: unknown[] }>("/score", { customSpark, primitiveCount, maxCandidates: 1 }, 180_000);
   const candidate = response?.scores?.[0];
-  return validCombination(candidate) ? candidate : null;
+  if (validCombination(candidate)) return candidate;
+  if (response) lastScorerStatus = "invalid_response";
+  return null;
 }
 
 function primitive(name: string, index: number, extension: boolean, domain: string): Primitive {
