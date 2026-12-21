@@ -98,14 +98,14 @@ def score_custom_spark(custom_spark: str, max_candidates: int = 5, primitive_cou
         selected = ranked[:k]
         ids = tuple(item[1] for item in selected)
         candidate_sets.append(ids)
-        candidates.append([mapping.cluster_ids_to_token_ids(list(ids))])
+        candidates.append(mapping.cluster_ids_to_token_ids(list(ids)))
     viability_raw = []
     blind_raw = []
     for candidate in candidates:
         viability_raw.append(float(-scoring.score_sequences_batched(viability_model, candidate, mapping, device=device, batch_size=1)[0]))
         blind_raw.append(float(scoring.score_sequences_two_tower(blind_model, candidate, author_embeddings, mapping, device=device, batch_size=1, top_k=10)[0]))
     results = []
-    for index, k in enumerate(range(3, 8)):
+    for index, k in enumerate(lengths):
         stats = calibration[str(k)]
         viability_std = max(float(stats["viabilityStd"]), 1e-9)
         blind_std = max(float(stats["blindSpotStd"]), 1e-9)
