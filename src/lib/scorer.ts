@@ -131,7 +131,22 @@ function appConcept(core: Primitive[], extensions: Primitive[]) {
 
 async function readBank(): Promise<Blueprint[]> {
   try {
-    const contents = await readFile(join(process.cwd(), "artifacts", "c1_bloom_bank.json"), "utf8");
+    const cwd = process.cwd();
+    const paths = [
+      join(cwd, "artifacts", "c1_bloom_bank.json"),
+      join(cwd, ".next", "standalone", "artifacts", "c1_bloom_bank.json"),
+      join(cwd, "standalone", "artifacts", "c1_bloom_bank.json"),
+      join(cwd, "..", "artifacts", "c1_bloom_bank.json"),
+      join(cwd, "..", "standalone", "artifacts", "c1_bloom_bank.json"),
+    ];
+    let contents = "";
+    for (const path of [...new Set(paths)]) {
+      try {
+        contents = await readFile(path, "utf8");
+        break;
+      } catch { /* Try the next packaged standalone location. */ }
+    }
+    if (!contents) return mockBlueprints;
     const rows = JSON.parse(contents) as unknown;
     if (!Array.isArray(rows)) return mockBlueprints;
     const mapped = rows.flatMap((raw, index) => {
