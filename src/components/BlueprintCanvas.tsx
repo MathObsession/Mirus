@@ -60,7 +60,7 @@ export default function BlueprintCanvas(props: Props) {
     </section>
 
     {props.report && <section className="research-report" aria-label="App build brief">
-      <div className="research-report-heading"><div><div className="eyebrow">BUILD BRIEF · {props.report.source === "released-model-bank" ? "RELEASED C1 BANK" : props.report.source === "local-model" ? "LOCAL MODEL DRAFT" : "CURATED LOCAL MATCH"}</div><h2>{props.report.topic}</h2></div><span className="report-date">{new Date(props.report.generatedAt).toLocaleString()}</span></div>
+      <div className="research-report-heading"><div><div className="eyebrow">BUILD BRIEF · {props.report.source === "released-model-bank" ? "RELEASED C1 BANK" : props.report.source === "released-model-live" ? "LIVE C1 BLOOM SCORER" : props.report.source === "local-model" ? "LOCAL MODEL DRAFT" : "CURATED LOCAL MATCH"}</div><h2>{props.report.topic}</h2></div><span className="report-date">{new Date(props.report.generatedAt).toLocaleString()}</span></div>
       <div className="research-report-sections">{props.report.sections.map((section, index) => <article className="research-section" key={`${section.title}-${index}`}><h3>{section.title}</h3><p>{section.body}</p>{section.bullets?.length ? <ul>{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul> : null}</article>)}</div>
     </section>}
 

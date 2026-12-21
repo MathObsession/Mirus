@@ -57,7 +57,7 @@ Cloudflare Quick Tunnels work without an account, but their URL changes when the
 
 ### Optional Azure C1 Bloom scorer
 
-Azure hosts only the released C1 Bloom scorer, never an LLM. The default app continues to use the local pre-scored bank, so Azure can be left completely unused. `azure/c1-scorer/` provides a pinned Docker image and Bicep deployment. The Container App is configured with `minReplicas: 0`, `maxReplicas: 1`, one HTTP concurrency slot, no Log Analytics workspace, and no always-on resources. Azure Container Apps Consumption includes a monthly free grant, and a scale-to-zero app does not accrue container compute while idle. Keep the app at one replica and delete the resource group when the scorer is no longer needed.
+Azure hosts only the released C1 Bloom scorer, never an LLM. The default app continues to use the local pre-scored bank, so Azure can be left completely unused. `azure/c1-scorer/` provides a pinned Docker image and Bicep deployment. The Container App is configured with `minReplicas: 0`, `maxReplicas: 1`, one HTTP concurrency slot, 1 CPU / 2 GiB memory, no Log Analytics workspace, and no always-on resources. Azure Container Apps Consumption includes a monthly free grant, and a scale-to-zero app does not accrue container compute while idle. Keep the app at one replica and delete the resource group when the scorer is no longer needed.
 
 The image is published by `.github/workflows/publish-c1-scorer.yml` to GHCR. After that workflow succeeds, deploy it only when you want live Custom Spark scoring:
 

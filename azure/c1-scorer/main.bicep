@@ -52,8 +52,8 @@ resource scorer 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'c1-scorer'
           image: image
           resources: {
-            cpu: json('2.0')
-            memory: '4Gi'
+            cpu: json('1.0')
+            memory: '2Gi'
           }
           env: [
             {
