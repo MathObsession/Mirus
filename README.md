@@ -51,24 +51,24 @@ The sampling pipeline uses the researchers' released pre-trained weights and kee
 
 The host pool is configured only on the Next.js server. It supports up to seven OpenAI-compatible providers with round-robin selection and failover. Provider keys never enter client bundles. One successful Host Pool project generation is allowed per rolling seven days; reservations are released when all providers fail. Set `QUOTA_REDIS_URL` and `QUOTA_REDIS_TOKEN` for persistence across Deployxa instances. Without Redis, the app uses `.data/weekly_quota.json`; free-tier ephemeral disks can reset that file after a restart.
 
-The Windows gateway files live in `inference-server/`. Copy them to `C:\Server\Mirus\inference-server`, install `inference-server/requirements.txt`, and point `PROMPT_CHAT_URL` at the local Ollama OpenAI-compatible endpoint. `start_cloudflare_tunnel.ps1` exposes only the authenticated loopback gateway. All Windows files stay under `C:\Server`. A 9B model is optional; Mode 1 stays hidden until the gateway reports a real low-usage 9B worker.
+The Windows gateway files live in `inference-server/`. Copy them to `C:\Server\Mirus\inference-server`, install `inference-server/requirements.txt`, and point `PROMPT_CHAT_URL` at the local Ollama OpenAI-compatible endpoint. The gateway listens on loopback and requires the shared `C1_BLOOM_API_SECRET`. Keep all Windows files under `C:\Server`. A 9B model is optional; Mode 1 stays hidden until the gateway reports a real low-usage 9B worker.
 
-Cloudflare Quick Tunnels work without an account, but their URL changes when the process restarts and they do not support SSE. The app uses ordinary JSON requests for gateway chat. For production, create a named Cloudflare Tunnel with a public hostname pointing to `http://127.0.0.1:8000`, store its token in a restricted file inside `C:\Server`, and pass that file with `-TokenFile`. Set the resulting HTTPS origin as the server-only `C1_BLOOM_SERVER_URL`. See [Cloudflare tunnel setup](https://developers.cloudflare.com/tunnel/get-started/) and [Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+The Dell exposes the authenticated gateway through Tailscale Funnel. After enabling Funnel for the machine in the tailnet, run `tailscale funnel --bg --https=443 http://127.0.0.1:8000` and check it with `tailscale funnel status`. Set the stable `https://<machine>.<tailnet>.ts.net` origin as the server-only `C1_BLOOM_SERVER_URL`. Windows startup tasks keep the gateway and prompt model running; the Tailscale service retains the Funnel configuration. The public endpoint still rejects requests without the application secret. See [Tailscale Funnel](https://tailscale.com/kb/1223/funnel/).
 
 ### Optional Azure C1 Bloom scorer
 
-Azure hosts only the released C1 Bloom scorer, never an LLM. The default app continues to use the local pre-scored bank, so Azure can be left completely unused. `azure/c1-scorer/` provides a pinned Docker image and Bicep deployment. The Container App is configured with `minReplicas: 0`, `maxReplicas: 1`, one HTTP concurrency slot, 1 CPU / 2 GiB memory, no Log Analytics workspace, and no always-on resources. Azure Container Apps Consumption includes a monthly free grant, and a scale-to-zero app does not accrue container compute while idle. Keep the app at one replica and delete the resource group when the scorer is no longer needed.
+Azure hosts only the released C1 Bloom scorer, never an LLM. The default app continues to use the local pre-scored bank, so Azure can be left completely unused. `azure/c1-scorer/` provides a pinned Docker image and Bicep deployment. The Container App is configured with `minReplicas: 0`, `maxReplicas: 1`, one HTTP concurrency slot, 1 CPU / 2 GiB memory, and no always-on replica or dedicated VM. Azure Container Apps Consumption includes a monthly free grant, and a scale-to-zero app does not accrue container compute while idle. Region availability can vary by subscription policy; pass an allowed region through the Bicep `location` parameter. Keep the app at one replica and delete the resource group when the scorer is no longer needed.
 
 The image is published by `.github/workflows/publish-c1-scorer.yml` to GHCR. After that workflow succeeds, deploy it only when you want live Custom Spark scoring:
 
 ```sh
-az group create --name mirus-c1-scorer-rg --location eastus
+az group create --name mirus-c1-scorer-rg --location eastasia
 az deployment group create --resource-group mirus-c1-scorer-rg \
   --template-file azure/c1-scorer/main.bicep \
-  --parameters image=ghcr.io/mathobsession/mirus-c1-scorer:latest c1BloomApiSecret="$C1_BLOOM_API_SECRET"
+  --parameters location=eastasia image=ghcr.io/mathobsession/mirus-c1-scorer:latest @./secure-scorer.parameters.json
 ```
 
-Set the resulting `scorerUrl` as server-only `C1_BLOOM_SCORER_URL` and reuse the same secret as `C1_BLOOM_SCORER_SECRET`. If those variables are absent, the app never calls Azure and stays fully local. Do not set a minimum replica or add a GPU profile; the service uses CPU only and cold starts are expected.
+Create `secure-scorer.parameters.json` with the `c1BloomApiSecret` parameter, restrict it to your user with mode `600`, and remove it after deployment. Set the deployment output `scorerUrl` as server-only `C1_BLOOM_SCORER_URL` and store the same secret as `C1_BLOOM_SCORER_SECRET` in Deployxa. If those variables are absent, the app never calls Azure and stays fully local. Do not set a minimum replica or add a GPU profile; the service uses CPU only and cold starts are expected.
 
 The InstaBox integration provisions one `agent-browser` VM and gives every session a validated `/data/home/workspaces/<session_id>` directory. Build and test actions run through the allowlisted `sandbox_helper.py` with bubblewrap when available. If the API key is absent or the free tier is cooling down, Mirus keeps the simulated preview and local export controls available.
 
@@ -90,7 +90,7 @@ flowchart LR
   Pipeline[Scorer pipeline · frozen released weights] --> Bank
   Studio --> Hosting[Deployxa production hosting]
   Studio --> Pool[Server-side provider pool]
-  Studio --> Gateway[Cloudflare Tunnel to Windows gateway]
+  Studio --> Gateway[Tailscale Funnel to Windows gateway]
   Studio --> LiveScorer[Optional Azure C1 Bloom scorer · scale to zero]
   Studio --> Sandbox[InstaBox isolated workspaces]
 ```

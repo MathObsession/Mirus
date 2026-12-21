@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ ROOT = Path("/opt/mirus")
 SECRET = os.environ.get("C1_BLOOM_API_SECRET", "")
 SCORE_LOCK = asyncio.Lock()
 app = FastAPI(title="Mirus C1 Bloom Scorer", version="1.0.0", docs_url=None, redoc_url=None)
+logger = logging.getLogger("uvicorn.error")
 
 
 if not SECRET:
@@ -68,6 +70,7 @@ async def ideate(request: Request, _: None = Depends(authorize)) -> dict[str, An
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except Exception as error:
+            logger.exception("C1 Bloom ideation scoring failed")
             raise HTTPException(status_code=503, detail="scorer_unavailable") from error
 
 
@@ -88,4 +91,5 @@ async def score(request: Request, _: None = Depends(authorize)) -> dict[str, Any
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except Exception as error:
+            logger.exception("C1 Bloom Custom Spark scoring failed")
             raise HTTPException(status_code=503, detail="scorer_unavailable") from error

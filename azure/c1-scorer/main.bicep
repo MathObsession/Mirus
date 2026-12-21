@@ -19,11 +19,7 @@ var environmentName = 'mirus-c1-scorer-env'
 resource managedEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: environmentName
   location: location
-  properties: {
-    appLogsConfiguration: {
-      destination: 'none'
-    }
-  }
+  properties: {}
 }
 
 resource scorer 'Microsoft.App/containerApps@2024-03-01' = {
