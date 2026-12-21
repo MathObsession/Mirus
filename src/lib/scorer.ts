@@ -139,15 +139,20 @@ async function readBank(): Promise<Blueprint[]> {
       join(cwd, "..", "artifacts", "c1_bloom_bank.json"),
       join(cwd, "..", "standalone", "artifacts", "c1_bloom_bank.json"),
     ];
-    let contents = "";
-    for (const path of [...new Set(paths)]) {
-      try {
-        contents = await readFile(path, "utf8");
-        break;
-      } catch { /* Try the next packaged standalone location. */ }
+    let rows: unknown;
+    try {
+      rows = (await import("../../artifacts/c1_bloom_bank.json")).default as unknown;
+    } catch {
+      let contents = "";
+      for (const path of [...new Set(paths)]) {
+        try {
+          contents = await readFile(path, "utf8");
+          break;
+        } catch { /* Try the next packaged standalone location. */ }
+      }
+      if (!contents) return mockBlueprints;
+      rows = JSON.parse(contents) as unknown;
     }
-    if (!contents) return mockBlueprints;
-    const rows = JSON.parse(contents) as unknown;
     if (!Array.isArray(rows)) return mockBlueprints;
     const mapped = rows.flatMap((raw, index) => {
       if (!raw || typeof raw !== "object") return [];
