@@ -98,7 +98,7 @@ def score_custom_spark(custom_spark: str, max_candidates: int = 5, primitive_cou
         selected = ranked[:k]
         ids = tuple(item[1] for item in selected)
         candidate_sets.append(ids)
-        candidates.append(mapping.cluster_ids_to_token_ids(list(ids)))
+        candidates.append([mapping.cluster_ids_to_token_ids(list(ids))])
     viability_raw = []
     blind_raw = []
     for candidate in candidates:
