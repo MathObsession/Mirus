@@ -56,9 +56,11 @@ function validCombination(value: unknown): value is LiveCombination {
 }
 
 export async function generateLiveBlueprint(topic: string, primitiveCount: number, beta: number, avoidIds: string[]) {
-  const response = await scorerRequest<{ id?: string; scores?: unknown[] }>("/ideate", { topic, primitiveCount, beta, avoidIds }, 180_000);
-  const candidate = response?.scores?.[0];
-  return validCombination(candidate) ? { ...candidate, id: response?.id } : null;
+  const response = await scorerRequest<unknown>("/ideate", { topic, primitiveCount, beta, avoidIds }, 180_000);
+  const candidate = response && typeof response === "object" && Array.isArray((response as { scores?: unknown[] }).scores)
+    ? (response as { scores: unknown[] }).scores[0]
+    : response;
+  return validCombination(candidate) ? candidate : null;
 }
 
 export async function scoreLiveSpark(customSpark: string, primitiveCount: number) {
