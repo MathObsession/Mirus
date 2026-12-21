@@ -24,6 +24,30 @@ def _safe_name(value: str) -> str:
     return value
 
 
+def _compact_primitive_name(value: str) -> str:
+    """Turn a cluster description into a short label suitable for a project brief."""
+    cleaned = _safe_name(value).strip()
+    label = re.split(r"\s*(?:—|–|:|;)\s*", cleaned, maxsplit=1)[0]
+    label = re.split(r"[,()]", label, maxsplit=1)[0].strip()
+    label = re.sub(r"^(?:the|a|an)\s+", "", label, flags=re.IGNORECASE)
+    label = re.sub(r"^(?:because|although|whereas|while|when|since|by)\s+", "", label, flags=re.IGNORECASE)
+    label = re.split(
+        r"\b(?:is|are|was|were|can|could|will|would|has|have|had|enables?|transforms?|shifts?|uses?|provides?|ensures?|supports?|allows?|improves?|involves?|leverages?|combines?|using|enabling|ensuring|providing|transforming)\b",
+        label,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0].strip()
+    words = label.split()
+    if len(words) > 7:
+        label = " ".join(words[:5])
+        label_words = label.split()
+        while label_words and label_words[-1].casefold() in {"a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"}:
+            label_words.pop()
+        label = " ".join(label_words)
+    label = label.strip(" .,:;—–-\t")
+    return label[:72] or "Engineering mechanism"
+
+
 @lru_cache(maxsize=1)
 def load_runtime():
     source = Path(os.environ.get("ALIEN_SOURCE_DIR", ROOT / ".source-cache" / "alien-space-of-science")).expanduser()
@@ -112,7 +136,7 @@ def score_custom_spark(custom_spark: str, max_candidates: int = 5, primitive_cou
         viability_z = (viability_raw[index] - float(stats["viabilityMean"])) / viability_std
         blind_z = (-blind_raw[index] - float(stats["blindSpotMean"])) / blind_std
         ids = candidate_sets[index]
-        names = [catalog[item] for item in ids]
+        names = [_compact_primitive_name(catalog[item]) for item in ids]
         results.append({
             "primitiveCount": k,
             "corePrimitives": names[:3],
@@ -184,7 +208,7 @@ def generate_topic_blueprint(topic: str, primitive_count: int, beta: float, avoi
         idea_id = "c1-live-{}-{}".format(primitive_count, hashlib.sha1(",".join(map(str, canonical_ids)).encode()).hexdigest()[:10])
         if idea_id in excluded or idea_id in candidates:
             continue
-        cluster_names = [catalog[cluster_id] for cluster_id in cluster_ids]
+        cluster_names = [_compact_primitive_name(catalog[cluster_id]) for cluster_id in cluster_ids]
         matched_words = words & {word for name in cluster_names for word in re.findall(r"[a-z0-9]{3,}", name.casefold())}
         topic_affinity = len(matched_words) / max(1, len(words))
         candidates[idea_id] = {"id": idea_id, "cluster_ids": cluster_ids, "token_ids": token_ids, "names": cluster_names, "topicAffinity": topic_affinity}
