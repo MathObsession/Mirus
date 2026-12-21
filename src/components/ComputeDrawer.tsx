@@ -54,8 +54,8 @@ export default function ComputeDrawer({ health, mode, quota, onMode, onClose }: 
 
       <section className="drawer-section">
         <div className="drawer-section-title">Idea scoring</div>
-        <div className="sandbox-state"><span className="status-dot" />{health.scorerSource === "released-models" ? `RELEASED C1 BLOOM BANK · ${health.scorerBlueprintCount.toLocaleString()} BLUEPRINTS` : `CURATED LOCAL BLUEPRINTS · ${health.scorerBlueprintCount}`}</div>
-        <p className="drawer-note">Scoring uses the local pre-scored bank when present and domain-matched app blueprints as its first-boot fallback. It makes no hosted model calls.</p>
+        <div className="sandbox-state"><span className="status-dot" />{health.liveScorerConfigured ? "RELEASED C1 BLOOM MODEL · ON-DEMAND · SCALE TO ZERO" : health.scorerSource === "released-models" ? `RELEASED C1 BLOOM BANK · ${health.scorerBlueprintCount.toLocaleString()} BLUEPRINTS` : `CURATED LOCAL BLUEPRINTS · ${health.scorerBlueprintCount}`}</div>
+        <p className="drawer-note">The released scorer only runs after an idea or Custom Spark request. Azure is configured to scale to zero while idle, with one replica maximum; no LLM runs there. The pre-scored bank remains the local fallback.</p>
       </section>
 
       <section className="drawer-section">

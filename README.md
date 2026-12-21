@@ -55,6 +55,21 @@ The Windows gateway files live in `inference-server/`. Copy them to `C:\Server\M
 
 Cloudflare Quick Tunnels work without an account, but their URL changes when the process restarts and they do not support SSE. The app uses ordinary JSON requests for gateway chat. For production, create a named Cloudflare Tunnel with a public hostname pointing to `http://127.0.0.1:8000`, store its token in a restricted file inside `C:\Server`, and pass that file with `-TokenFile`. Set the resulting HTTPS origin as the server-only `C1_BLOOM_SERVER_URL`. See [Cloudflare tunnel setup](https://developers.cloudflare.com/tunnel/get-started/) and [Quick Tunnel limitations](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
+### Optional Azure C1 Bloom scorer
+
+Azure hosts only the released C1 Bloom scorer, never an LLM. The default app continues to use the local pre-scored bank, so Azure can be left completely unused. `azure/c1-scorer/` provides a pinned Docker image and Bicep deployment. The Container App is configured with `minReplicas: 0`, `maxReplicas: 1`, one HTTP concurrency slot, no Log Analytics workspace, and no always-on resources. Azure Container Apps Consumption includes a monthly free grant, and a scale-to-zero app does not accrue container compute while idle. Keep the app at one replica and delete the resource group when the scorer is no longer needed.
+
+The image is published by `.github/workflows/publish-c1-scorer.yml` to GHCR. After that workflow succeeds, deploy it only when you want live Custom Spark scoring:
+
+```sh
+az group create --name mirus-c1-scorer-rg --location eastus
+az deployment group create --resource-group mirus-c1-scorer-rg \
+  --template-file azure/c1-scorer/main.bicep \
+  --parameters image=ghcr.io/mathobsession/mirus-c1-scorer:latest c1BloomApiSecret="$C1_BLOOM_API_SECRET"
+```
+
+Set the resulting `scorerUrl` as server-only `C1_BLOOM_SCORER_URL` and reuse the same secret as `C1_BLOOM_SCORER_SECRET`. If those variables are absent, the app never calls Azure and stays fully local. Do not set a minimum replica or add a GPU profile; the service uses CPU only and cold starts are expected.
+
 The InstaBox integration provisions one `agent-browser` VM and gives every session a validated `/data/home/workspaces/<session_id>` directory. Build and test actions run through the allowlisted `sandbox_helper.py` with bubblewrap when available. If the API key is absent or the free tier is cooling down, Mirus keeps the simulated preview and local export controls available.
 
 For Deployxa, create or link a project to the repository, set the server environment variables with `deployxa env set` or `deployxa env push`, then run `deployxa deploy <project-id> .`. Do not commit `.env.local`; the repository ignore rules already exclude it.
@@ -76,6 +91,7 @@ flowchart LR
   Studio --> Hosting[Deployxa production hosting]
   Studio --> Pool[Server-side provider pool]
   Studio --> Gateway[Cloudflare Tunnel to Windows gateway]
+  Studio --> LiveScorer[Optional Azure C1 Bloom scorer · scale to zero]
   Studio --> Sandbox[InstaBox isolated workspaces]
 ```
 
@@ -84,6 +100,7 @@ flowchart LR
 | Web studio and API routes | This Mac or Deployxa | No sign-in or API key required |
 | Curated app catalog | Bundled with the app | Healthcare, math, developer tools, and other product domains |
 | C1 Bloom bank | Local JSON artifact | Falls back to curated concepts if absent |
+| Optional live scorer | Azure Container Apps, CPU, min 0 / max 1 | Only called for live Custom Spark scoring; absent by default |
 | Ollama chat and code model | Optional local process | Deterministic chat and editable starter project remain available |
 | ZIP, folder sync, sandbox preview | Browser, Next.js, and optional InstaBox | ZIP works broadly; folder sync uses browser support; missing InstaBox stays simulated |
 

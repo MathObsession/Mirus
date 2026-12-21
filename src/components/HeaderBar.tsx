@@ -18,10 +18,10 @@ export default function HeaderBar({ health, theme, onThemeToggle, onOpenCompute 
         <span className="brand-divider" aria-hidden="true" />
         <span className="brand-context">Combinatorial Invention Studio</span>
       </div>
-      <div className="topbar-center" title={health.scorerSource === "released-models" ? "Discovery results were sampled and scored from the released researcher checkpoints" : "Showing the curated local blueprint fixtures"}>
+      <div className="topbar-center" title={health.liveScorerConfigured ? "The released C1 Bloom scorer is configured for on-demand requests and scales to zero while idle" : health.scorerSource === "released-models" ? "Discovery results were sampled and scored from the released researcher checkpoints" : "Showing the curated local blueprint fixtures"}>
         <span className="status-dot" />
         <MdComputer size={14} aria-hidden="true" />
-        {health.scorerSource === "released-models" ? "C1 BLOOM · RELEASED WEIGHTS" : "C1 BLOOM · CURATED BANK"}
+        {health.liveScorerConfigured ? "C1 BLOOM · ON-DEMAND SCORER" : health.scorerSource === "released-models" ? "C1 BLOOM · RELEASED BANK" : "C1 BLOOM · CURATED BANK"}
       </div>
       <div className="topbar-actions">
         <button className="quiet-button" onClick={onOpenCompute}><MdTune size={15} /> Compute & API</button>

@@ -19,6 +19,7 @@ import { MdChat, MdDescription, MdTune } from "react-icons/md";
 const offlineHealth: HealthStatus = {
   scorerSource: "curated-fixtures",
   scorerBlueprintCount: mockBlueprints.length,
+  liveScorerConfigured: false,
   ollamaAvailable: false,
   ollamaChatModel: "qwen2.5-coder:3b",
   ollamaCodeModel: "qwen2.5-coder:3b",

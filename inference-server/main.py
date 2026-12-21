@@ -215,6 +215,12 @@ async def score(request: Request, _: None = Depends(authorize)):
     global score_active
     body = await request.json()
     spark = str(body.get("customSpark", "")).strip()[:280]
+    try:
+        primitive_count = int(body["primitiveCount"]) if body.get("primitiveCount") is not None else None
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="invalid_parameters")
+    if primitive_count is not None and primitive_count not in range(3, 8):
+        raise HTTPException(status_code=400, detail="invalid_parameters")
     if not spark:
         raise HTTPException(status_code=400, detail="custom_spark_required")
     if code9b_active:
@@ -225,7 +231,7 @@ async def score(request: Request, _: None = Depends(authorize)):
         async with state_lock:
             score_active += 1
         try:
-            return await asyncio.to_thread(score_custom_spark, spark)
+            return await asyncio.to_thread(score_custom_spark, spark, 5, primitive_count)
         except FileNotFoundError as error:
             raise HTTPException(status_code=503, detail="scorer_unavailable") from error
         except ValueError as error:

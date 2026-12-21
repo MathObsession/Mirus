@@ -6,6 +6,7 @@ import { draftProductIdea } from "@/lib/localOllama";
 import { applyProductDirection } from "@/lib/productConcept";
 import { validatePostRequest } from "@/lib/requestSecurity";
 import type { Blueprint, ResearchReport } from "@/lib/types";
+import { applyLiveCombination, generateLiveBlueprint } from "@/lib/remoteScorer";
 
 export const runtime = "nodejs";
 
@@ -63,11 +64,13 @@ export async function POST(request: NextRequest) {
   const beta = Number.isFinite(Number(body.beta)) ? Math.max(0, Math.min(1, Number(body.beta))) : 0.5;
   const avoidIds = Array.isArray(body.avoidIds) ? body.avoidIds.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
   const ranked = rankLocalBlueprints({ topic, primitiveCount, beta, avoidIds });
-  const selected = ranked[0]?.blueprint ?? mockBlueprints.find((blueprint) => blueprint.primitiveCount === primitiveCount) ?? mockBlueprints[0];
+  const localSelected = ranked[0]?.blueprint ?? mockBlueprints.find((blueprint) => blueprint.primitiveCount === primitiveCount) ?? mockBlueprints[0];
+  const liveCombination = await generateLiveBlueprint(topic, primitiveCount, beta, avoidIds);
+  const selected = liveCombination ? applyLiveCombination(localSelected, liveCombination, topic) : localSelected;
   const avoidTitles = mockBlueprints.filter((blueprint) => avoidIds.includes(blueprint.id)).map((blueprint) => blueprint.title);
   let draft = null;
   try { draft = await draftProductIdea(topic, selected, avoidTitles); } catch { /* Use the local product brief if Ollama is unavailable or times out. */ }
-  const source: ResearchReport["source"] = draft ? "local-model" : "curated-fixtures";
+  const source: ResearchReport["source"] = liveCombination ? "released-model-live" : draft ? "local-model" : "curated-fixtures";
   const blueprint = sanitizeProductValue(applyProductDirection(selected, topic, draft));
   const report: ResearchReport = {
     id: blueprint.id,
@@ -75,7 +78,7 @@ export async function POST(request: NextRequest) {
     generatedAt: new Date().toISOString(),
     source,
     overview: blueprint.thesis,
-    overviewSource: draft ? "LOCAL MODEL DRAFT" : "LOCAL PRODUCT BRIEF",
+    overviewSource: draft ? "LOCAL MODEL DRAFT" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
     sections: buildSections(topic, blueprint).map((section) => ({
       ...section,
       body: sanitizeProductText(section.body),

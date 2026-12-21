@@ -27,6 +27,8 @@ ARTIFACTS = ROOT / "artifacts"
 DEFAULT_OUTPUT = ARTIFACTS / "c1_bloom_bank.json"
 MODEL_REPO = "alejandrohdez/alien-models"
 DATA_REPO = "alejandrohdez/alien-data"
+MODEL_REVISION = "a2017dfad0cccbd69b93580d242022d2170ff614"
+DATA_REVISION = "7a285c63365966fc5c18f2df42fc8eb0bd29f37d"
 UPSTREAM_REPO = "https://github.com/alejandrohdez00/alien-space-of-science.git"
 UPSTREAM_REVISION = "9007d03167cdc0cd4963f1a649b2f7e3f290b6a1"
 MODEL_DIR = ROOT / ".model-cache"
@@ -59,6 +61,7 @@ def ensure_assets(token: str | None) -> tuple[Path, Path]:
         snapshot_download(
             repo_id=MODEL_REPO,
             repo_type="model",
+            revision=MODEL_REVISION,
             allow_patterns=["coherence_model/*", "availability_model/*"],
             local_dir=MODEL_DIR,
             token=token,
@@ -71,6 +74,7 @@ def ensure_assets(token: str | None) -> tuple[Path, Path]:
             repo_id=DATA_REPO,
             repo_type="dataset",
             filename="papers.tar.gz",
+            revision=DATA_REVISION,
             token=token,
             local_dir=DATA_DIR / "downloads",
         )

@@ -17,7 +17,7 @@ export type ResearchReport = {
   id: string;
   topic: string;
   generatedAt: string;
-  source: "released-model-bank" | "curated-fixtures" | "local-model";
+  source: "released-model-bank" | "released-model-live" | "curated-fixtures" | "local-model";
   overview: string;
   overviewSource: string;
   sections: Array<{ title: string; body: string; bullets?: string[] }>;
@@ -55,6 +55,7 @@ export type ChatMessage = {
 export type HealthStatus = {
   scorerSource: "released-models" | "curated-fixtures";
   scorerBlueprintCount: number;
+  liveScorerConfigured: boolean;
   ollamaAvailable: boolean;
   ollamaChatModel: string;
   ollamaCodeModel: string;

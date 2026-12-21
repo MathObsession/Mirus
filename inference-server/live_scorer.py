@@ -77,8 +77,10 @@ def _domain(name: str) -> str:
     return "Engineering systems"
 
 
-def score_custom_spark(custom_spark: str, max_candidates: int = 5) -> dict:
+def score_custom_spark(custom_spark: str, max_candidates: int = 5, primitive_count: int | None = None) -> dict:
     scoring, viability_model, blind_model, author_embeddings, mapping, catalog, calibration, device = load_runtime()
+    if primitive_count is not None and primitive_count not in range(3, 8):
+        raise ValueError("primitive_count must be between 3 and 7")
     words = {word for word in re.findall(r"[a-z0-9]{3,}", custom_spark.casefold()) if word not in {"with", "from", "that", "this", "into", "across", "when", "while", "using", "make", "build", "want", "need"}}
     ranked = []
     for cluster_id, name in catalog.items():
@@ -91,7 +93,8 @@ def score_custom_spark(custom_spark: str, max_candidates: int = 5) -> dict:
         raise ValueError("Add a more specific Custom Spark so it can be paired with the frozen vocabulary.")
     candidates = []
     candidate_sets = []
-    for k in range(3, 8):
+    lengths = [primitive_count] if primitive_count is not None else list(range(3, 8))
+    for k in lengths:
         selected = ranked[:k]
         ids = tuple(item[1] for item in selected)
         candidate_sets.append(ids)

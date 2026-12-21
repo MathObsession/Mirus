@@ -6,6 +6,7 @@ import { sanitizeProductText, sanitizeProductValue } from "@/lib/productLanguage
 import { isBlueprint, validatePostRequest } from "@/lib/requestSecurity";
 import { draftProductIdea } from "@/lib/localOllama";
 import { applyProductDirection } from "@/lib/productConcept";
+import { applyLiveCombination, scoreLiveSpark } from "@/lib/remoteScorer";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,9 @@ export async function POST(request: NextRequest) {
     avoidIds: [current.id.replace(/-spark$/, "")],
     preferredDomain: domain,
   });
-  const selected = ranked[0]?.blueprint ?? current;
+  const localSelected = ranked[0]?.blueprint ?? current;
+  const liveCombination = await scoreLiveSpark(`${customSpark}\nCurrent app: ${current.title}\nCurrent Core Engine: ${current.corePrimitives.map((item) => item.name).join(", ")}`, body.primitiveCount ?? current.primitiveCount);
+  const selected = liveCombination ? applyLiveCombination(localSelected, liveCombination, customSpark) : localSelected;
   let draft = null;
   try { draft = await draftProductIdea(customSpark, selected); } catch { /* Keep Custom Spark useful with the local matching fallback. */ }
   const blueprint = { ...applyProductDirection(selected, customSpark, draft), id: `${selected.id}-spark` };
@@ -49,10 +52,10 @@ export async function POST(request: NextRequest) {
   const prompt = buildEngineeringPrompt(blueprint, customSpark);
 
   return NextResponse.json(sanitizeProductValue({
-    demo: true,
+    demo: !liveCombination,
     blueprint,
     thesis: blueprint.thesis,
-    scoring: { source: "LOCAL CURATED MATCH", scores },
+    scoring: { source: liveCombination ? "RELEASED C1 BLOOM MODEL" : "LOCAL CURATED MATCH", scores: liveCombination ? [{ ...selected, topicMatch: 100 }] : scores },
     prompt,
   }), { headers: { "Cache-Control": "no-store" } });
 }
