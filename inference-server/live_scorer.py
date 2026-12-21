@@ -48,6 +48,81 @@ def _compact_primitive_name(value: str) -> str:
     return label[:72] or "Engineering mechanism"
 
 
+def _topic_family(topic: str) -> str:
+    if re.search(r"\b(?:health|healthcare|medical|medicine|clinic|hospital|patient|doctor|nurse|pharmacy|medication|symptom|appointment|care team|wellness)\b", topic, flags=re.IGNORECASE):
+        return "healthcare"
+    if re.search(r"\b(?:math|mathematics|algebra|calculus|geometry|equation|formula|fraction|theorem|statistics|numerical|student|teacher|homework|exam)\b", topic, flags=re.IGNORECASE):
+        return "mathematics"
+    if re.search(r"\b(?:app|software|code|coding|developer|programming|website|web|api|debug|test|build|deploy|repository|github|frontend|backend|javascript|typescript|python|react|database|cli|saas|plugin)\b", topic, flags=re.IGNORECASE):
+        return "developer"
+    return "general"
+
+
+def _names_for_topic(cluster_ids: list[int], catalog: dict[int, str], topic: str) -> tuple[list[str], list[str]]:
+    source_names = [catalog[cluster_id] for cluster_id in cluster_ids]
+    domain_tags = sorted({_domain(name) for name in source_names})
+    family = _topic_family(topic)
+    common_patterns = (
+        (r"counterfactual|mutation|perturb|scenario", "Scenario mutation tests"),
+        (r"differential|comparison|contrastive", "Differential output checks"),
+        (r"privacy|security|crypt|auth|permission|access control|consent", "Privacy and access boundary"),
+        (r"temporal|event|sequence|history|state|workflow", "Replayable workflow history"),
+        (r"activation|causal|trace|debug|localization|execution path", "Execution trace analysis"),
+        (r"graph|dependency|network|routing", "Dependency impact graph"),
+        (r"sandbox|container|isolation|environment|execution", "Isolated task runner"),
+        (r"reliability|resilience|latency|scalability|resource|queue", "Health and workload monitoring"),
+        (r"prompt|language|text|generation|model|neural|artificial intelligence", "Generated output validation"),
+        (r"test|evaluation|verification|benchmark|quality|metric|accuracy", "Acceptance test suite"),
+        (r"formal|logic|proof|invariant|specification", "Rule and policy checks"),
+    )
+    family_patterns = {
+        "developer": (common_patterns, ("Project state store", "Input validation layer", "Change review view", "Background job queue", "Searchable project index", "Permission boundary", "Replayable build log")),
+        "healthcare": (
+            (
+                (r"patient|clinical|care|medical", "Care timeline"),
+                (r"medication|prescription|dose", "Medication schedule rules"),
+                (r"appointment|calendar|visit", "Appointment coordination"),
+                (r"symptom|intake|form", "Patient intake workflow"),
+                (r"measurement|lab|vital|trend", "Measurement trend view"),
+                (r"reminder|follow.?up", "Follow-up checklist"),
+                *common_patterns,
+            ),
+            ("Patient intake workflow", "Care timeline", "Medication schedule rules", "Consent and privacy boundary", "Measurement trend view", "Appointment coordination", "Follow-up checklist"),
+        ),
+        "mathematics": (
+            (
+                (r"equation|expression|symbol|algebra|formula", "Expression parser"),
+                (r"proof|logic|theorem", "Proof step checker"),
+                (r"graph|geometry|plot", "Graphing workspace"),
+                (r"hint|tutor|instruction", "Hint ladder"),
+                (r"example|worked|dataset", "Worked example library"),
+                (r"error|mistake|diagnos", "Mistake classifier"),
+                (r"progress|practice|student", "Practice progress tracker"),
+                *common_patterns,
+            ),
+            ("Expression parser", "Step-by-step checker", "Graphing workspace", "Hint ladder", "Worked example library", "Mistake classifier", "Practice progress tracker"),
+        ),
+        "general": (common_patterns, ("Input parser", "Rule validator", "Searchable workspace", "Event timeline", "Comparison view", "Background task queue", "Access boundary")),
+    }
+    patterns, fallbacks = family_patterns[family]
+    names = []
+    used: set[str] = set()
+    for index, source_name in enumerate(source_names):
+        lowered = source_name.casefold()
+        label = next((product_name for pattern, product_name in patterns if re.search(pattern, lowered)), fallbacks[index % len(fallbacks)])
+        if label in used:
+            unused_fallback = next((fallback for fallback in fallbacks if fallback not in used), None)
+            label = unused_fallback or label
+        if label in used:
+            suffix = 2
+            while f"{label} {suffix}" in used:
+                suffix += 1
+            label = f"{label} {suffix}"
+        names.append(label[:72])
+        used.add(label[:72])
+    return names, domain_tags
+
+
 @lru_cache(maxsize=1)
 def load_runtime():
     source = Path(os.environ.get("ALIEN_SOURCE_DIR", ROOT / ".source-cache" / "alien-space-of-science")).expanduser()
@@ -136,12 +211,12 @@ def score_custom_spark(custom_spark: str, max_candidates: int = 5, primitive_cou
         viability_z = (viability_raw[index] - float(stats["viabilityMean"])) / viability_std
         blind_z = (-blind_raw[index] - float(stats["blindSpotMean"])) / blind_std
         ids = candidate_sets[index]
-        names = [_compact_primitive_name(catalog[item]) for item in ids]
+        names, domain_tags = _names_for_topic(list(ids), catalog, custom_spark)
         results.append({
             "primitiveCount": k,
             "corePrimitives": names[:3],
             "modularExtensions": names[3:],
-            "domainTags": sorted({_domain(name) for name in names}),
+            "domainTags": domain_tags,
             "viabilityScore": round(50 + 10 * viability_z, 4),
             "blindSpotScore": round(50 + 10 * blind_z, 4),
         })
@@ -208,10 +283,10 @@ def generate_topic_blueprint(topic: str, primitive_count: int, beta: float, avoi
         idea_id = "c1-live-{}-{}".format(primitive_count, hashlib.sha1(",".join(map(str, canonical_ids)).encode()).hexdigest()[:10])
         if idea_id in excluded or idea_id in candidates:
             continue
-        cluster_names = [_compact_primitive_name(catalog[cluster_id]) for cluster_id in cluster_ids]
+        cluster_names, domain_tags = _names_for_topic(cluster_ids, catalog, topic)
         matched_words = words & {word for name in cluster_names for word in re.findall(r"[a-z0-9]{3,}", name.casefold())}
         topic_affinity = len(matched_words) / max(1, len(words))
-        candidates[idea_id] = {"id": idea_id, "cluster_ids": cluster_ids, "token_ids": token_ids, "names": cluster_names, "topicAffinity": topic_affinity}
+        candidates[idea_id] = {"id": idea_id, "cluster_ids": cluster_ids, "token_ids": token_ids, "names": cluster_names, "domainTags": domain_tags, "topicAffinity": topic_affinity}
         if len(candidates) >= sample_count:
             break
 
@@ -242,7 +317,7 @@ def generate_topic_blueprint(topic: str, primitive_count: int, beta: float, avoi
         "primitiveCount": primitive_count,
         "corePrimitives": names[:core_count],
         "modularExtensions": names[core_count:],
-        "domainTags": sorted({_domain(name) for name in names}),
+        "domainTags": chosen["domainTags"],
         "viabilityScore": chosen["viabilityScore"],
         "blindSpotScore": chosen["blindSpotScore"],
         "topicAffinity": round(chosen["topicAffinity"], 4),
