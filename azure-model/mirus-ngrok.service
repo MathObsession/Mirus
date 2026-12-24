@@ -1,0 +1,14 @@
+[Unit]
+Description=Ngrok tunnel to Mirus model API (persistent dev domain)
+After=network-online.target mirus-model.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=azureuser
+ExecStart=/usr/local/bin/ngrok http http://127.0.0.1:8000 --log=stdout
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

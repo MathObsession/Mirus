@@ -22,7 +22,7 @@ function localFallback(blueprint: Blueprint, files: ProjectFile[], message: stri
     ? "A starter schema is ready. It uses synthetic app records; review retention, access control, and domain-specific rules before connecting real data."
     : asksForTests
       ? "I prepared a small regression test around the Core Engine. Review the import path and install your project's test runner before applying it."
-      : `For ${blueprint.title}, keep ${blueprint.corePrimitives[0]?.name ?? "the Core Engine"} behind one service boundary. I prepared a small validation-first edit for the current project. Start Ollama for model-assisted file edits.`;
+      : `For ${blueprint.title}, keep ${blueprint.corePrimitives[0]?.name ?? "the Core Engine"} behind one service boundary. I prepared a small validation-first edit for the current project.`;
   return { demo: true, source: "demo" as const, answer, edit: { path, content, summary: asksForSchema ? "Add a starter app data table" : asksForTests ? "Add a Core Engine regression case" : "Add explicit input validation and typed result handling" } };
 }
 

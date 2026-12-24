@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { localProfileKey, readProfile } from "@/lib/localProfile";
 import HeaderBar from "@/components/HeaderBar";
 import ControlRail from "@/components/ControlRail";
 import BlueprintCanvas from "@/components/BlueprintCanvas";
@@ -55,6 +57,7 @@ export default function Studio() {
   const [computeMode, setComputeMode] = useState<ComputeMode>("host-pool-7");
   const [quota, setQuota] = useState<WeeklyQuota | null>(null);
   const { notify } = useToast();
+  const router = useRouter();
 
   const bankKey = `${primitiveCount}:${beta}`;
   const candidates = useMemo(() => bankResult?.key === bankKey ? bankResult.blueprints : mockBlueprints.filter((blueprint) => blueprint.primitiveCount === primitiveCount), [bankResult, bankKey, primitiveCount]);
@@ -94,7 +97,7 @@ export default function Studio() {
 
   useEffect(() => {
     if ((computeMode === "dell-9b" && !health.remoteLowUsage) || (computeMode === "local-mac" && !health.ollamaCodeAvailable)) {
-      const frame = window.requestAnimationFrame(() => { setComputeMode("host-pool-7"); notify("PRIVATE COMPUTE UNAVAILABLE · SWITCHED TO HOST POOL"); });
+      const frame = window.requestAnimationFrame(() => { setComputeMode("host-pool-7"); notify("SWITCHED TO HOST POOL"); });
       return () => window.cancelAnimationFrame(frame);
     }
   }, [computeMode, health.remoteLowUsage, health.ollamaCodeAvailable, notify]);
@@ -122,6 +125,14 @@ export default function Studio() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refreshStatus]);
+
+  useEffect(() => {
+    let active = true;
+    void localProfileKey().then((key) => {
+      if (active && !readProfile(key)?.done) router.replace("/onboarding");
+    });
+    return () => { active = false; };
+  }, [router]);
 
   function resetProject() {
     setFiles([]);
@@ -204,7 +215,7 @@ export default function Studio() {
       setFiles(data.files?.length ? data.files : contextFiles);
       setGenerated(true);
       setPendingEdit(undefined);
-      notify(data.demo ? `${computeMode.toUpperCase()} STARTER PROJECT READY · FALLBACK USED` : `${computeMode.toUpperCase()} GENERATED PROJECT FILES`);
+      notify(data.demo ? "STARTER PROJECT READY" : "PROJECT GENERATED · FILE TREE READY");
       void refreshStatus();
     } catch (error) {
       notify(error instanceof Error ? error.message.toUpperCase() : "PROJECT GENERATION FAILED");
@@ -224,7 +235,7 @@ export default function Studio() {
     try {
       const response = await fetch("/api/draft-prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ blueprint, customSpark: sparkPaired ? customSpark : "" }) });
       const value = await response.json() as { prompt?: string; source?: string };
-      if (!response.ok || !value.prompt) throw new Error("Draft unavailable");
+      if (!response.ok || !value.prompt) throw new Error("Could not prepare the build brief");
       setDraftedPrompt(value.prompt);
       notify(value.source === "gateway" ? "C1 BLOOM BUILD BRIEF READY" : "LOCAL BUILD BRIEF READY");
     } catch { setDraftedPrompt(buildEngineeringPrompt(blueprint, sparkPaired ? customSpark : "")); notify("LOCAL BUILD BRIEF READY"); }

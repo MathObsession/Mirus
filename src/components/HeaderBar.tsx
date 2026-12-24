@@ -1,6 +1,7 @@
 "use client";
 
-import { MdComputer, MdLightMode, MdNightlight, MdSettings, MdTune } from "react-icons/md";
+import { MdComputer, MdLightMode, MdLogout, MdNightlight, MdTune } from "react-icons/md";
+import { signOut } from "next-auth/react";
 import type { HealthStatus } from "@/lib/types";
 
 type Props = {
@@ -28,7 +29,7 @@ export default function HeaderBar({ health, theme, onThemeToggle, onOpenCompute 
         <button className="icon-button" onClick={onThemeToggle} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}>
           {theme === "dark" ? <MdLightMode size={17} /> : <MdNightlight size={17} />}
         </button>
-        <button className="icon-button" onClick={onOpenCompute} aria-label="Open settings" title="Settings"><MdSettings size={17} /></button>
+        <button className="icon-button" onClick={() => void signOut({ callbackUrl: "/" })} aria-label="Sign out" title="Sign out"><MdLogout size={17} /></button>
       </div>
     </header>
   );

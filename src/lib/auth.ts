@@ -5,7 +5,9 @@ import { localAppSecret } from "@/lib/localAppSecret";
 const hasGitHub = Boolean(process.env.GITHUB_ID && process.env.GITHUB_SECRET);
 
 export const { auth, handlers, signIn, signOut } = NextAuth({
-  providers: hasGitHub ? [GitHub] : [],
+  providers: hasGitHub
+    ? [GitHub({ clientId: process.env.GITHUB_ID, clientSecret: process.env.GITHUB_SECRET })]
+    : [],
   secret: localAppSecret(),
   trustHost: true,
   session: { strategy: "jwt" },

@@ -44,24 +44,24 @@ export default function ComputeDrawer({ health, mode, quota, onMode, onClose }: 
 
   return <div className="drawer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="compute-title">
-      <div className="drawer-heading"><div><h2 className="drawer-title" id="compute-title">Compute & API</h2><p className="drawer-subtitle">Choose where project code is generated. Missing services keep the local starter workflow available.</p></div><button className="icon-button" onClick={onClose} aria-label="Close compute and API settings"><MdClose size={18} /></button></div>
+      <div className="drawer-heading"><div><h2 className="drawer-title" id="compute-title">Compute & API</h2><p className="drawer-subtitle">Choose where project code is generated. Every mode returns editable project files.</p></div><button className="icon-button" onClick={onClose} aria-label="Close compute and API settings"><MdClose size={18} /></button></div>
 
       <section className="drawer-section">
         <div className="drawer-section-title">Active code mode</div>
         <CodeModeSelector mode={mode} health={health} quota={quota} onMode={onMode} />
-        <p className="drawer-note">{mode === "host-pool-7" ? `${health.hostProviderCount}/7 server providers configured · ${quota?.remaining === 0 ? "weekly generation used" : "weekly generation available"}.` : mode === "byok" ? "Your key is sent only with a BYOK request and is never stored by Mirus." : mode === "dell-9b" ? "Mode 1 appears only while the Windows gateway reports safe low usage." : "The Mac model runs locally through Ollama."}</p>
+        <p className="drawer-note">{mode === "host-pool-7" ? `One project per rolling week · ${quota?.remaining === 0 ? "used" : "available"}.` : mode === "byok" ? "Your key is sent only with your request and is never stored by Mirus." : mode === "dell-9b" ? "Generates on your own Windows hardware." : "Runs locally through Ollama."}</p>
       </section>
 
       <section className="drawer-section">
         <div className="drawer-section-title">Idea scoring</div>
-        <div className="sandbox-state"><span className="status-dot" />{health.liveScorerConfigured ? "RELEASED C1 BLOOM MODEL · ON-DEMAND · SCALE TO ZERO" : health.scorerSource === "released-models" ? `RELEASED C1 BLOOM BANK · ${health.scorerBlueprintCount.toLocaleString()} BLUEPRINTS` : `CURATED LOCAL BLUEPRINTS · ${health.scorerBlueprintCount}`}</div>
-        <p className="drawer-note">The released scorer only runs after an idea or Custom Spark request. Azure is configured to scale to zero while idle, with one replica maximum; no LLM runs there. The pre-scored bank remains the local fallback.</p>
+        <div className="sandbox-state"><span className="status-dot" />{health.liveScorerConfigured ? "C1 BLOOM SCORER · ON DEMAND" : health.scorerSource === "released-models" ? `RELEASED C1 BLOOM BANK · ${health.scorerBlueprintCount.toLocaleString()} BLUEPRINTS` : `CURATED LOCAL BLUEPRINTS · ${health.scorerBlueprintCount}`}</div>
+        <p className="drawer-note">The released scorer runs on demand for idea and Custom Spark requests. The pre-scored bank keeps discovery working when it is not configured.</p>
       </section>
 
       <section className="drawer-section">
         <div className="drawer-section-title">Server generation</div>
-        <div className="sandbox-state"><span className="status-dot" />{health.hostProviderCount ? `HOST POOL READY · ${health.hostProviderCount}/7 PROVIDERS` : "HOST POOL OFFLINE · NO PROVIDERS"}</div>
-        <p className="drawer-note">Host Pool keys remain server-side. A successful Host Pool project generation uses one rolling seven-day quota; failed provider attempts do not consume it. AgentRouter is routed through its Render proxy.</p>
+        <div className="sandbox-state"><span className="status-dot" />{`HOST POOL · ${health.hostProviderCount} OF 7 PROVIDERS`}</div>
+        <p className="drawer-note">Host Pool keys stay on the server. One successful project per rolling seven days; failed attempts do not count.</p>
       </section>
 
       <section className="drawer-section">
@@ -82,25 +82,25 @@ export default function ComputeDrawer({ health, mode, quota, onMode, onClose }: 
 
       <section className="drawer-section">
         <div className="drawer-section-title">InstaBox sandbox</div>
-        <div className="sandbox-state"><span className="status-dot" />{health.instaboxConfigured ? "INSTABOX API KEY READY" : "DEMO SANDBOX · SIMULATED"}</div>
-        <p className="drawer-note">{health.instaboxConfigured ? "One InstaBox machine hosts isolated per-judge workspaces under the server sandbox service." : "Set the server sandbox credential to enable the isolated cloud sandbox. Local preview remains available without it."}</p>
+        <div className="sandbox-state"><span className="status-dot" />{health.instaboxConfigured ? "INSTABOX SANDBOX · READY" : "SANDBOX · LOCAL PREVIEW"}</div>
+        <p className="drawer-note">{health.instaboxConfigured ? "Isolated workspaces run in the cloud sandbox." : "The sandbox runs as a local preview. Cloud workspaces are optional."}</p>
       </section>
 
       <section className="drawer-section">
         <div className="drawer-section-title">Local code model</div>
-        <div className="sandbox-state"><span className="status-dot" />{health.ollamaCodeAvailable ? `OLLAMA READY · ${health.ollamaCodeModel}` : `OLLAMA NOT READY · ${health.ollamaCodeModel}`}</div>
-        <p className="drawer-note">When Ollama is running, Mirus asks its local model to create project files. Without it, idea generation, chat fallbacks, exports, and editable starter files remain available.</p>
+        <div className="sandbox-state"><span className="status-dot" />{health.ollamaCodeAvailable ? `LOCAL MODEL READY · ${health.ollamaCodeModel}` : `LOCAL MODEL · ${health.ollamaCodeModel}`}</div>
+        <p className="drawer-note">Mirus uses your local model to create project files when it is available, and keeps editable starter files otherwise.</p>
         <div className="prompt-block" style={{ marginTop: 10 }}>ollama pull qwen2.5-coder:3b</div>
         <button className="outline-button" style={{ marginTop: 9 }} onClick={() => void copySetupCommand()}><MdContentCopy size={14} /> Copy setup command</button>
       </section>
 
       <section className="drawer-section">
         <div className="drawer-section-title">Optional local chat</div>
-        <div className="sandbox-state"><span className="status-dot" />{health.ollamaAvailable ? `OLLAMA READY · ${health.ollamaChatModel}` : `OLLAMA OFFLINE · ${health.ollamaChatModel}`}</div>
-        <p className="drawer-note">Set <code>OLLAMA_BASE_URL</code>, <code>OLLAMA_CHAT_MODEL</code>, or <code>OLLAMA_CODE_MODEL</code> in <code>.env.local</code> to use a different local Ollama instance or model. These settings are read only by the local server process.</p>
+        <div className="sandbox-state"><span className="status-dot" />{health.ollamaAvailable ? `LOCAL CHAT READY · ${health.ollamaChatModel}` : `LOCAL CHAT · ${health.ollamaChatModel}`}</div>
+        <p className="drawer-note">Configure <code>OLLAMA_BASE_URL</code>, <code>OLLAMA_CHAT_MODEL</code>, or <code>OLLAMA_CODE_MODEL</code> in <code>.env.local</code> to point at another local model.</p>
       </section>
 
-      <p className="drawer-note">Remote inference is enabled when <code>C1_BLOOM_SERVER_URL</code> is configured on the server. Private Mode 1 remains hidden until its health gate passes.</p>
+      <p className="drawer-note">Server keys and settings never reach the browser.</p>
     </aside>
   </div>;
 }

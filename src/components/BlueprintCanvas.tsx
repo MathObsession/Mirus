@@ -41,16 +41,15 @@ export default function BlueprintCanvas(props: Props) {
         <p className="blueprint-subtitle">{props.blueprint.thesis}</p>
       </div>
       <div className="title-actions">
-        <span className="mode-meta">LOCAL MAC · PRIVATE</span>
         <button className="primary-button" onClick={props.onGenerateReport} disabled={props.isGeneratingReport || !props.projectFocus.trim()}><MdPlayArrow size={16} />{props.isGeneratingReport ? "Matching app idea…" : "Generate app idea"}</button>
         <button className="outline-button" onClick={props.onGenerate} disabled={props.isGenerating}><MdFolderOpen size={14} />{props.isGenerating ? "Working…" : "Generate project"}</button>
       </div>
     </div>
 
-    <section className={`report-overview${props.report ? " has-report" : ""}`} aria-label="App idea" aria-live="polite">
-      <div className="report-overview-head"><h2>App idea</h2><span className="report-source">{props.report ? props.report.overviewSource : "LOCAL PRODUCT MATCH"}</span></div>
-      <p>{props.report?.overview ?? (props.projectFocus.trim() ? "Generate an app idea to match this user problem to a focused product blueprint." : "Describe an app, website, or user problem in Custom Spark, then generate a matching idea.")}</p>
-    </section>
+    {props.report && <section className="report-overview has-report" aria-label="App idea" aria-live="polite">
+      <div className="report-overview-head"><h2>App idea</h2><span className="report-source">{props.report.overviewSource}</span></div>
+      <p>{props.report.overview}</p>
+    </section>}
 
     <section className="score-strip" aria-label="Blueprint scores">
       <div className="score-cell"><div className="score-label">Viability Score</div><div className="score-value">{scoreForDisplay(props.blueprint.viabilityScore)}<span className="score-unit">/ 100</span></div></div>
@@ -60,7 +59,7 @@ export default function BlueprintCanvas(props: Props) {
     </section>
 
     {props.report && <section className="research-report" aria-label="App build brief">
-      <div className="research-report-heading"><div><div className="eyebrow">BUILD BRIEF · {props.report.source === "released-model-bank" ? "RELEASED C1 BANK" : props.report.source === "released-model-live" ? "LIVE C1 BLOOM SCORER" : props.report.source === "local-model" ? "LOCAL MODEL DRAFT" : "CURATED LOCAL MATCH"}</div><h2>{props.report.topic}</h2></div><span className="report-date">{new Date(props.report.generatedAt).toLocaleString()}</span></div>
+      <div className="research-report-heading"><div><div className="eyebrow">BUILD BRIEF · {props.report.source === "released-model-bank" ? "RELEASED C1 BANK" : props.report.source === "released-model-live" ? "LIVE C1 BLOOM SCORER" : props.report.source === "azure-coherence" ? "AZURE COHERENCE MODEL" : props.report.source === "local-model" ? "LOCAL MODEL DRAFT" : "CURATED LOCAL MATCH"}</div><h2>{props.report.topic}</h2></div><span className="report-date">{new Date(props.report.generatedAt).toLocaleString()}</span></div>
       <div className="research-report-sections">{props.report.sections.map((section, index) => <article className="research-section" key={`${section.title}-${index}`}><h3>{section.title}</h3><p>{section.body}</p>{section.bullets?.length ? <ul>{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul> : null}</article>)}</div>
     </section>}
 
@@ -74,11 +73,6 @@ export default function BlueprintCanvas(props: Props) {
     </section>
 
     <section className="architecture-row">
-      <div className="wiring-panel"><div className="panel-title">First-release app flow</div><div className="wiring">
-        <div className="wiring-node"><span className="node-mark" />User input<span className="wiring-arrow">01</span></div><span className="wiring-connector" />
-        {props.blueprint.corePrimitives.map((primitive, index) => <div className="wiring-node core" key={primitive.name}><span className="node-mark" />{primitive.name}<span className="wiring-arrow">0{index + 2}</span></div>)}
-        <span className="wiring-connector" /><div className="wiring-node"><span className="node-mark" />Reviewable result<span className="wiring-arrow">DONE</span></div>
-      </div></div>
       <div className="plot-panel"><div className="panel-title">App blueprint field · {props.blueprints.length} local candidates</div><ScatterPlot2D blueprints={props.blueprints} selectedId={props.blueprint.id} beta={props.beta} onSelect={props.onSelectBlueprint} /></div>
     </section>
 

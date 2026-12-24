@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import { Chakra_Petch } from "next/font/google";
 import { GeistMono } from "geist/font/mono";
-import { GeistPixelSquare } from "geist/font/pixel/square";
+import { GeistPixelCircle } from "geist/font/pixel/circle";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
+
+const chakra = Chakra_Petch({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-chakra" });
 
 export const metadata: Metadata = {
   title: "Mirus — Combinatorial Invention Studio",
@@ -11,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} ${GeistPixelSquare.variable}`}>
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} ${GeistPixelCircle.variable} ${chakra.variable}`}>
       <body>{children}</body>
     </html>
   );

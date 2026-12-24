@@ -32,12 +32,12 @@ export default function BlueprintChat({ blueprint, files, computeMode, ollamaAva
       const assistantMessage: ChatMessage = { id: assistantId, role: "assistant", content: data.answer, edit: data.edit, source: data.source, model: data.model };
       setMessages((current) => current.some((message) => message.id === assistantId) ? current.map((message) => message.id === assistantId ? assistantMessage : message) : [...current, assistantMessage]);
       if (data.edit) onEdit(data.edit);
-      if (data.demo) notify("LOCAL DEMO RESPONSE · OLLAMA UNAVAILABLE");
+      if (data.demo) notify("LOCAL RESPONSE READY");
       else if (data.source === "ollama") notify(`OLLAMA RESPONSE READY · ${data.model ?? "LOCAL MODEL"}`);
       else notify("COPILOT RESPONSE READY");
     } catch {
-      setMessages((current) => [...current.filter((message) => message.id !== assistantId), { id: crypto.randomUUID(), role: "assistant", content: "The local Co-Pilot is unavailable. Start Ollama with the configured model and try again.", source: "demo" }]);
-      notify("CHAT SERVICE UNAVAILABLE");
+      setMessages((current) => [...current.filter((message) => message.id !== assistantId), { id: crypto.randomUUID(), role: "assistant", content: "The Co-Pilot could not answer this request. Try again, or switch the code mode in Compute & API.", source: "demo" }]);
+      notify("CO-PILOT COULD NOT ANSWER · TRY AGAIN");
     } finally {
       setBusy(false);
     }

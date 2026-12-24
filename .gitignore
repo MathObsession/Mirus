@@ -20,3 +20,8 @@ inference-server/start_cloudflare_tunnel.ps1
 inference-server/start_windows_prompt.ps1
 .source-cache/
 artifacts/alien-source/
+mirus-ideator/.venv-eval/
+mirus-ideator/.cache/
+mirus-ideator/.pytest_cache/
+mirus-ideator/local-discovery/.venv-local/
+mirus-ideator/local-discovery/run/

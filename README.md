@@ -14,7 +14,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`. Discovery ranking reads the bundled scorer bank without hosted model calls. Optional server settings enable hosted code generation and cloud sandboxes. When Ollama is available, the local model turns your project focus into a plain-language app idea; without it, Mirus uses a spark-shaped local fallback.
+Open `http://localhost:3000` for the landing page; the workspace lives at `http://localhost:3000/studio`. Discovery ranking reads the bundled scorer bank without hosted model calls. Optional server settings enable hosted code generation and cloud sandboxes. When Ollama is available, the local model turns your project focus into a plain-language app idea; without it, Mirus uses a spark-shaped local fallback.
 
 ### Optional local Ollama models
 
@@ -50,6 +50,8 @@ The sampling pipeline uses the researchers' released pre-trained weights and kee
 ### Server migration runbook
 
 The host pool is configured only on the Next.js server. It supports up to seven OpenAI-compatible providers with round-robin selection and failover. Provider keys never enter client bundles. One successful Host Pool project generation is allowed per rolling seven days; reservations are released when all providers fail. Set `QUOTA_REDIS_URL` and `QUOTA_REDIS_TOKEN` for persistence across Deployxa instances. Without Redis, the app uses `.data/weekly_quota.json`; free-tier ephemeral disks can reset that file after a restart.
+
+The optional OpenAI-compatible gateway uses one server-side `MIRUS_ROUTER_API_KEY` and the same provider pool. Set it as a Deployxa secret, then use `https://mirus.deployxa.online/api/v1` as the base URL with model `mirus-auto`. The endpoints are `/models` and `/chat/completions`; they accept bearer auth, fail over across providers, limit requests to 30 per minute per key/IP on each instance, cap request size and output tokens, and currently return non-streaming completions. Provider keys never go to the browser or appear in logs.
 
 The Windows gateway files live in `inference-server/`. Copy them to `C:\Server\Mirus\inference-server`, install `inference-server/requirements.txt`, and point `PROMPT_CHAT_URL` at the local Ollama OpenAI-compatible endpoint. The gateway listens on loopback and requires the shared `C1_BLOOM_API_SECRET`. Keep all Windows files under `C:\Server`. A 9B model is optional; Mode 1 stays hidden until the gateway reports a real low-usage 9B worker.
 

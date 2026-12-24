@@ -1,0 +1,17 @@
+[Unit]
+Description=Mirus coherence model API
+After=network.target
+
+[Service]
+Type=simple
+User=azureuser
+WorkingDirectory=/home/azureuser/mirus-model
+EnvironmentFile=/home/azureuser/mirus-model/service.env
+Environment=MODEL_PATH=/home/azureuser/mirus-model/model.pt
+Environment=LABELS_PATH=/home/azureuser/mirus-model/labels.json
+ExecStart=/home/azureuser/mirus-model/venv/bin/uvicorn server:app --host 0.0.0.0 --port 8000 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
