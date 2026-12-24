@@ -71,8 +71,11 @@ function lexicalBlindSpot(names: string[]) {
  * primitive names (no encoder or corpus index lives on the VM). Ranking
  * signals only.
  */
-export async function generateCoherenceCombination(topic: string, primitiveCount: number): Promise<LiveCombination | null> {
-  const generated = await azureRequest<AzureGenerate>("/generate", { topic, tokens: primitiveCount + 2, greedy: false, temperature: 0.9, topk: 3 }, 45_000);
+export async function generateCoherenceCombination(topic: string, primitiveCount: number, seedTokens?: number[]): Promise<LiveCombination | null> {
+  const generated = await azureRequest<AzureGenerate>("/generate", {
+    ...(seedTokens?.length ? { seed: [273, ...seedTokens] } : { topic }),
+    tokens: primitiveCount + 2, greedy: false, temperature: 0.9, topk: 3,
+  }, 45_000);
   if (!generated || !Array.isArray(generated.steps)) return null;
   const seen = new Set<number>();
   const tokens: number[] = [];

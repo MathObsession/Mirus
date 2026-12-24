@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { MdArrowDownward, MdContentCopy, MdFolderOpen, MdPlayArrow, MdTerminal } from "react-icons/md";
-import ScatterPlot2D from "@/components/ScatterPlot2D";
+import MechanismMap, { type MechanismPin } from "@/components/MechanismMap";
 import { scoreForDisplay } from "@/lib/scorePresentation";
 import type { Blueprint, ProjectFile, ResearchReport } from "@/lib/types";
 
@@ -20,6 +20,7 @@ type Props = {
   isDraftingPrompt: boolean;
   isGeneratingReport: boolean;
   onSelectBlueprint: (id: string) => void;
+  onCombinePins: (pins: MechanismPin[]) => void;
   onGenerate: () => void;
   onGenerateReport: () => void;
   onCopyPrompt: () => void;
@@ -73,7 +74,7 @@ export default function BlueprintCanvas(props: Props) {
     </section>
 
     <section className="architecture-row">
-      <div className="plot-panel"><div className="panel-title">App blueprint field · {props.blueprints.length} local candidates</div><ScatterPlot2D blueprints={props.blueprints} selectedId={props.blueprint.id} beta={props.beta} onSelect={props.onSelectBlueprint} /></div>
+      <div className="plot-panel"><div className="panel-title">Mechanism field · pin concepts to combine</div><MechanismMap onCombinePins={props.onCombinePins} disabled={props.isGeneratingReport} /></div>
     </section>
 
     <details className="inspector"><summary><span>Prompt Inspector · C1 Bloom build brief</span><span>EXPAND +</span></summary><div className="inspector-content"><pre className="prompt-block">{props.promptText}</pre><div className="title-actions"><button className="outline-button" onClick={props.onDraftPrompt} disabled={props.isDraftingPrompt}><MdPlayArrow size={14} />{props.isDraftingPrompt ? "Preparing…" : "Refresh build brief"}</button><button className="outline-button" onClick={props.onCopyPrompt}><MdContentCopy size={14} /> Copy Prompt</button></div></div></details>

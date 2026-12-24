@@ -172,15 +172,15 @@ export default function Studio() {
     }
   }
 
-  async function generateAppIdea() {
-    const topic = customSpark.trim();
+  async function generateAppIdea(override?: { topic: string; seedTokenIds: number[] }) {
+    const topic = (override?.topic ?? customSpark).trim();
     if (!topic || generatingIdea) return;
     setGeneratingIdea(true);
     try {
       const response = await fetch("/api/ideate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic, primitiveCount, beta, avoidIds: recentIdeaIds }),
+        body: JSON.stringify({ topic, primitiveCount, beta, avoidIds: recentIdeaIds, ...(override?.seedTokenIds?.length ? { seedTokenIds: override.seedTokenIds } : {}) }),
         cache: "no-store",
       });
       const data = await response.json() as { blueprint?: Blueprint; report?: ResearchReport; error?: string; message?: string };
@@ -199,6 +199,13 @@ export default function Studio() {
     } finally {
       setGeneratingIdea(false);
     }
+  }
+
+  async function combinePinnedConcepts(pins: { id: number; label: string }[]) {
+    if (!pins.length || generatingIdea) return;
+    const topic = pins.map((pin) => pin.label).join(" + ").slice(0, 280);
+    setCustomSpark(topic);
+    await generateAppIdea({ topic, seedTokenIds: pins.map((pin) => pin.id) });
   }
 
   async function generateProject() {
@@ -289,7 +296,7 @@ export default function Studio() {
     <HeaderBar health={health} theme={theme} onThemeToggle={toggleTheme} onOpenCompute={() => setComputeOpen(true)} />
     <main className="main-grid" data-mobile-pane={mobilePane}>
       <ControlRail mode={computeMode} health={health} quota={quota} primitiveCount={primitiveCount} beta={beta} customSpark={customSpark} onMode={chooseMode} onPrimitiveCount={(value) => { setPrimitiveCount(value); setSparkOverlay(null); setReport(null); resetProject(); }} onBeta={(value) => { setBeta(value); setReport(null); }} onSpark={(value) => { setCustomSpark(value); setReport(null); setDraftedPrompt(null); }} onPairSpark={() => void pairSpark()} onOpenCompute={() => setComputeOpen(true)} />
-      <BlueprintCanvas blueprint={blueprint} blueprints={rankedCandidates} beta={beta} files={contextFiles} pendingEdit={pendingEdit} isGenerating={generating} generated={generated} report={report} projectFocus={customSpark} promptText={promptText} isDraftingPrompt={draftingPrompt} isGeneratingReport={generatingIdea} onGenerateReport={() => void generateAppIdea()} onSelectBlueprint={chooseBlueprint} onGenerate={() => void generateProject()} onCopyPrompt={() => void copyPrompt()} onDraftPrompt={() => void draftPrompt()} onExport={() => void exportZip()} onSync={() => void syncLocal()} onOpenSandbox={() => setSandboxOpen(true)} onApplyEdit={() => { if (pendingEdit) applyEdit(pendingEdit); }} />
+      <BlueprintCanvas blueprint={blueprint} blueprints={rankedCandidates} beta={beta} files={contextFiles} pendingEdit={pendingEdit} isGenerating={generating} generated={generated} report={report} projectFocus={customSpark} promptText={promptText} isDraftingPrompt={draftingPrompt} isGeneratingReport={generatingIdea} onGenerateReport={() => void generateAppIdea()} onSelectBlueprint={chooseBlueprint} onCombinePins={combinePinnedConcepts} onGenerate={() => void generateProject()} onCopyPrompt={() => void copyPrompt()} onDraftPrompt={() => void draftPrompt()} onExport={() => void exportZip()} onSync={() => void syncLocal()} onOpenSandbox={() => setSandboxOpen(true)} onApplyEdit={() => { if (pendingEdit) applyEdit(pendingEdit); }} />
       <BlueprintChat blueprint={blueprint} files={contextFiles} computeMode={computeMode} ollamaAvailable={health.ollamaAvailable} ollamaChatModel={health.ollamaChatModel} onEdit={setPendingEdit} />
     </main>
     <nav className="mobile-bar" aria-label="Studio panels">

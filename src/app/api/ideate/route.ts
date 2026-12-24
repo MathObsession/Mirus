@@ -55,7 +55,7 @@ function buildSections(topic: string, blueprint: Blueprint) {
 export async function POST(request: NextRequest) {
   const securityError = validatePostRequest(request);
   if (securityError) return securityError;
-  const body = await request.json().catch(() => ({})) as { topic?: unknown; primitiveCount?: unknown; beta?: unknown; avoidIds?: unknown };
+  const body = await request.json().catch(() => ({})) as { topic?: unknown; primitiveCount?: unknown; beta?: unknown; avoidIds?: unknown; seedTokenIds?: unknown };
   if (typeof body.topic !== "string" || !body.topic.trim() || body.topic.length > 280) {
     return NextResponse.json({ error: "project_focus_required", message: "Enter a project or user problem of up to 280 characters." }, { status: 400 });
   }
@@ -64,12 +64,13 @@ export async function POST(request: NextRequest) {
   const primitiveCount = Number.isFinite(Number(body.primitiveCount)) ? Math.max(3, Math.min(7, Math.round(Number(body.primitiveCount)))) : 5;
   const beta = Number.isFinite(Number(body.beta)) ? Math.max(0, Math.min(1, Number(body.beta))) : 0.5;
   const avoidIds = Array.isArray(body.avoidIds) ? body.avoidIds.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
+  const seedTokenIds = Array.isArray(body.seedTokenIds) ? [...new Set(body.seedTokenIds.filter((id): id is number => Number.isInteger(id) && id >= 0 && id <= 272))].slice(0, 7) : [];
   const ranked = rankLocalBlueprints({ topic, primitiveCount, beta, avoidIds });
   const passingLocal = ranked.find((entry) => meetsBlueprintThresholds(entry.blueprint))?.blueprint;
   const localSelected = passingLocal ?? ranked[0]?.blueprint ?? mockBlueprints.find((blueprint) => blueprint.primitiveCount === primitiveCount) ?? mockBlueprints[0];
   const c1Combination = await generateLiveBlueprint(topic, primitiveCount, beta, avoidIds);
   const c1Passes = Boolean(c1Combination && meetsScoreThresholds(c1Combination.viabilityScore, c1Combination.blindSpotScore));
-  const azureCombination = c1Passes ? null : await generateCoherenceCombination(topic, primitiveCount);
+  const azureCombination = c1Passes ? null : await generateCoherenceCombination(topic, primitiveCount, seedTokenIds.length ? seedTokenIds : undefined);
   const azurePasses = Boolean(!c1Passes && azureCombination && meetsScoreThresholds(azureCombination.viabilityScore, azureCombination.blindSpotScore));
   const liveCombination = c1Passes ? c1Combination : azurePasses ? azureCombination : null;
   const selected = liveCombination ? applyLiveCombination(passingLocal ?? localSelected, liveCombination, topic) : passingLocal;
