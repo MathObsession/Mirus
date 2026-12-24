@@ -4,6 +4,17 @@ import type { Blueprint, ProductDomain } from "@/lib/types";
 export type { ProductDomain } from "@/lib/types";
 type ProductIntentDomain = ProductDomain | "general";
 
+export const MIN_VIABILITY_SCORE = 65;
+export const MIN_BLIND_SPOT_SCORE = 70;
+
+export function meetsScoreThresholds(viabilityScore: number, blindSpotScore: number) {
+  return viabilityScore > MIN_VIABILITY_SCORE && blindSpotScore > MIN_BLIND_SPOT_SCORE;
+}
+
+export function meetsBlueprintThresholds(blueprint: Blueprint) {
+  return meetsScoreThresholds(blueprint.viabilityScore, blueprint.blindSpotScore);
+}
+
 const domainRules: Array<{ domain: ProductDomain; pattern: RegExp }> = [
   { domain: "healthcare", pattern: /\b(health|healthcare|medical|medicine|clinic|hospital|patient|nurse|nursing|pharmacy|medication|diagnosis|wellness|care team|lab sample)\b/i },
   { domain: "mathematics", pattern: /\b(math|mathematics|algebra|calculus|geometry|equation|formula|fraction|proof|theorem|unit conversion|statistics|numerical)\b/i },

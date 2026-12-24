@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Blueprint } from "@/lib/types";
-import { classifyProductDomain, rankLocalBlueprints, type ProductDomain } from "@/lib/ideaSelection";
+import { classifyProductDomain, meetsBlueprintThresholds, meetsScoreThresholds, rankLocalBlueprints, type ProductDomain } from "@/lib/ideaSelection";
 import { buildEngineeringPrompt } from "@/lib/promptTemplate";
 import { sanitizeProductText, sanitizeProductValue } from "@/lib/productLanguage";
 import { isBlueprint, validatePostRequest } from "@/lib/requestSecurity";
@@ -31,13 +31,18 @@ export async function POST(request: NextRequest) {
     avoidIds: [current.id.replace(/-spark$/, "")],
     preferredDomain: domain,
   });
-  const localSelected = ranked[0]?.blueprint ?? current;
+  const passingLocal = ranked.find((entry) => meetsBlueprintThresholds(entry.blueprint))?.blueprint;
+  const localSelected = passingLocal ?? ranked[0]?.blueprint ?? current;
   const liveCombination = await scoreLiveSpark(`${customSpark}\nCurrent app: ${current.title}\nCurrent Core Engine: ${current.corePrimitives.map((item) => item.name).join(", ")}`, body.primitiveCount ?? current.primitiveCount);
-  const selected = liveCombination ? applyLiveCombination(localSelected, liveCombination, customSpark) : localSelected;
+  const livePasses = Boolean(liveCombination && meetsScoreThresholds(liveCombination.viabilityScore, liveCombination.blindSpotScore));
+  const selected = livePasses && liveCombination ? applyLiveCombination(localSelected, liveCombination, customSpark) : passingLocal;
+  if (!selected) {
+    return NextResponse.json({ error: "no_blueprint_meets_thresholds", message: "No idea paired with this Custom Spark clears viability >65 and blind-spot >70 yet. Reword the spark or try another primitive count." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
   let draft = null;
   try { draft = await draftProductIdea(customSpark, selected); } catch { /* Keep Custom Spark useful with the local matching fallback. */ }
   const blueprint = { ...applyProductDirection(selected, customSpark, draft), id: `${selected.id}-spark` };
-  const scores = ranked.slice(0, 12).map(({ blueprint: item, topicMatch, combinedScore }) => ({
+  const scores = ranked.filter((entry) => meetsBlueprintThresholds(entry.blueprint)).slice(0, 12).map(({ blueprint: item, topicMatch, combinedScore }) => ({
     id: item.id,
     title: item.title,
     primitiveCount: item.primitiveCount,
@@ -52,10 +57,10 @@ export async function POST(request: NextRequest) {
   const prompt = buildEngineeringPrompt(blueprint, customSpark);
 
   return NextResponse.json(sanitizeProductValue({
-    demo: !liveCombination,
+    demo: !livePasses,
     blueprint,
     thesis: blueprint.thesis,
-    scoring: { source: liveCombination ? "RELEASED C1 BLOOM MODEL" : "LOCAL CURATED MATCH", scores: liveCombination ? [{ ...selected, topicMatch: 100 }] : scores },
+    scoring: { source: livePasses ? "RELEASED C1 BLOOM MODEL" : "LOCAL CURATED MATCH", scores: livePasses ? [{ ...selected, topicMatch: 100 }] : scores },
     prompt,
   }), { headers: { "Cache-Control": "no-store" } });
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mockBlueprints } from "@/data/mockBlueprints";
-import { rankLocalBlueprints } from "@/lib/ideaSelection";
+import { meetsBlueprintThresholds, meetsScoreThresholds, rankLocalBlueprints } from "@/lib/ideaSelection";
 import { sanitizeProductText, sanitizeProductValue } from "@/lib/productLanguage";
 import { draftProductIdea } from "@/lib/localOllama";
 import { applyProductDirection } from "@/lib/productConcept";
@@ -65,15 +65,21 @@ export async function POST(request: NextRequest) {
   const beta = Number.isFinite(Number(body.beta)) ? Math.max(0, Math.min(1, Number(body.beta))) : 0.5;
   const avoidIds = Array.isArray(body.avoidIds) ? body.avoidIds.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
   const ranked = rankLocalBlueprints({ topic, primitiveCount, beta, avoidIds });
-  const localSelected = ranked[0]?.blueprint ?? mockBlueprints.find((blueprint) => blueprint.primitiveCount === primitiveCount) ?? mockBlueprints[0];
+  const passingLocal = ranked.find((entry) => meetsBlueprintThresholds(entry.blueprint))?.blueprint;
+  const localSelected = passingLocal ?? ranked[0]?.blueprint ?? mockBlueprints.find((blueprint) => blueprint.primitiveCount === primitiveCount) ?? mockBlueprints[0];
   const c1Combination = await generateLiveBlueprint(topic, primitiveCount, beta, avoidIds);
-  const azureCombination = c1Combination ? null : await generateCoherenceCombination(topic, primitiveCount);
-  const liveCombination = c1Combination ?? azureCombination;
-  const selected = liveCombination ? applyLiveCombination(localSelected, liveCombination, topic) : localSelected;
+  const c1Passes = Boolean(c1Combination && meetsScoreThresholds(c1Combination.viabilityScore, c1Combination.blindSpotScore));
+  const azureCombination = c1Passes ? null : await generateCoherenceCombination(topic, primitiveCount);
+  const azurePasses = Boolean(!c1Passes && azureCombination && meetsScoreThresholds(azureCombination.viabilityScore, azureCombination.blindSpotScore));
+  const liveCombination = c1Passes ? c1Combination : azurePasses ? azureCombination : null;
+  const selected = liveCombination ? applyLiveCombination(passingLocal ?? localSelected, liveCombination, topic) : passingLocal;
+  if (!selected) {
+    return NextResponse.json({ error: "no_blueprint_meets_thresholds", message: "No generated idea clears viability >65 and blind-spot >70 for this topic yet. Try a different topic, primitive count, or exploration level." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
   const avoidTitles = mockBlueprints.filter((blueprint) => avoidIds.includes(blueprint.id)).map((blueprint) => blueprint.title);
   let draft = null;
   try { draft = await draftProductIdea(topic, selected, avoidTitles); } catch { /* Use the local product brief if Ollama is unavailable or times out. */ }
-  const source: ResearchReport["source"] = c1Combination ? "released-model-live" : azureCombination ? "azure-coherence" : draft ? "local-model" : "curated-fixtures";
+  const source: ResearchReport["source"] = c1Passes ? "released-model-live" : azurePasses ? "azure-coherence" : draft ? "local-model" : "curated-fixtures";
   const blueprint = sanitizeProductValue(applyProductDirection(selected, topic, draft));
   const report: ResearchReport = {
     id: blueprint.id,
@@ -81,7 +87,7 @@ export async function POST(request: NextRequest) {
     generatedAt: new Date().toISOString(),
     source,
     overview: blueprint.thesis,
-    overviewSource: draft ? "LOCAL MODEL DRAFT" : azureCombination ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
+    overviewSource: draft ? "LOCAL MODEL DRAFT" : azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
     sections: buildSections(topic, blueprint).map((section) => ({
       ...section,
       body: sanitizeProductText(section.body),
