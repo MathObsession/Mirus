@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { ProjectFile } from "@/lib/types";
 import { safeProjectFiles, validatePostRequest } from "@/lib/requestSecurity";
-import { instaboxConfigured, runSandboxAction, sandboxErrorResponse } from "@/lib/instabox";
+import { azureSandboxConfigured, runSandboxAction, sandboxErrorResponse } from "@/lib/azureSandbox";
 
 export const runtime = "nodejs";
+export const maxDuration = 600;
 
 const sessionPattern = /^[a-zA-Z0-9_-]{4,32}$/;
 const allowedActions = new Set(["start", "build", "test"]);
@@ -20,15 +21,12 @@ export async function POST(request: NextRequest) {
   const hasApp = files.some((file) => file.path === "src/app/page.tsx" || file.path === "index.html");
   const hasCore = files.some((file) => file.path.includes("engine") || file.path.includes("core"));
   const action = body.action as "start" | "build" | "test";
-  if (instaboxConfigured()) {
+  if (azureSandboxConfigured()) {
     try {
       return NextResponse.json(await runSandboxAction(action, body.sessionId, files), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       const fallback = sandboxErrorResponse(error);
-      const details = error && typeof error === "object"
-        ? ["stdout", "stderr"].map((key) => (error as Record<string, unknown>)[key]).filter((value): value is string => typeof value === "string" && value.trim().length > 0).join("\n")
-        : "";
-      return NextResponse.json({ state: fallback.status, ok: false, demo: false, code: fallback.code, message: fallback.message, logs: [fallback.message, ...(details ? [details.slice(-8_000)] : [])] }, { status: fallback.status === "COOLDOWN" ? 429 : 503, headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ state: fallback.status, ok: false, demo: false, code: fallback.code, message: fallback.message, logs: [fallback.message] }, { status: fallback.status === "COOLDOWN" ? 429 : 503, headers: { "Cache-Control": "no-store" } });
     }
   }
   const logs = action === "start"

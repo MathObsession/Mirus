@@ -81,9 +81,9 @@ export default function ComputeDrawer({ health, mode, quota, onMode, onClose }: 
       </section>
 
       <section className="drawer-section">
-        <div className="drawer-section-title">InstaBox sandbox</div>
-        <div className="sandbox-state"><span className="status-dot" />{health.instaboxConfigured ? "INSTABOX SANDBOX · READY" : "SANDBOX · LOCAL PREVIEW"}</div>
-        <p className="drawer-note">{health.instaboxConfigured ? "Isolated workspaces run in the cloud sandbox." : "The sandbox runs as a local preview. Cloud workspaces are optional."}</p>
+        <div className="drawer-section-title">Azure sandbox</div>
+        <div className="sandbox-state"><span className="status-dot" />{health.azureSandboxConfigured ? "AZURE SANDBOX · READY" : "SANDBOX · LOCAL PREVIEW"}</div>
+        <p className="drawer-note">{health.azureSandboxConfigured ? "Isolated sessions run on the Azure VM with OpenCode (max 10 concurrent)." : "The sandbox runs as a local preview. Azure sessions are optional."}</p>
       </section>
 
       <section className="drawer-section">

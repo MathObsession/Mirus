@@ -9,11 +9,14 @@ Endpoints:
 Tokens are cluster IDs 0-272; 273 is BOS/EOS. Total length is capped at the
 checkpoint's max_seq_len.
 """
+import asyncio
 import hmac
 import json
 import math
 import os
 import re
+import shutil
+import signal
 import threading
 from pathlib import Path
 
@@ -75,6 +78,31 @@ LABELS = {int(k): v for k, v in json.loads(LABELS_PATH.read_text()).items()} \
 LOCK = threading.Lock()
 
 app = FastAPI(title="Mirus coherence model", version="1.0")
+
+SANDBOX_ROOT = Path(os.environ.get("MIRUS_SANDBOX_ROOT", Path.home() / "mirus-sessions"))
+ROUTER_API_KEY = os.environ.get("MIRUS_ROUTER_API_KEY", "")
+SANDBOX_CONCURRENCY = max(1, int(os.environ.get("MIRUS_SANDBOX_CONCURRENCY", "10")))
+SANDBOX_TIMEOUT_SECONDS = int(os.environ.get("MIRUS_SANDBOX_TIMEOUT_SECONDS", "540"))
+_sandbox_semaphore: asyncio.Semaphore | None = None
+_sandbox_running = 0
+_sandbox_waiting = 0
+
+
+def _get_sandbox_semaphore() -> asyncio.Semaphore:
+    global _sandbox_semaphore
+    if _sandbox_semaphore is None:
+        _sandbox_semaphore = asyncio.Semaphore(SANDBOX_CONCURRENCY)
+    return _sandbox_semaphore
+
+
+def _opencode_bin() -> str:
+    configured = os.environ.get("OPENCODE_BIN", "")
+    if configured:
+        return configured
+    found = shutil.which("opencode")
+    if found:
+        return found
+    return str(Path.home() / ".opencode" / "bin" / "opencode")
 
 
 def label(token_id: int) -> str:
@@ -172,3 +200,178 @@ def score(req: ScoreRequest):
         "per_token": [{"token": int(t), "label": label(int(t)), "loss": float(l)}
                       for t, l in zip(tokens[1:], losses)],
     }
+
+
+class SandboxFileIn(BaseModel):
+    path: str
+    content: str
+
+
+class SandboxRunRequest(BaseModel):
+    sessionId: str
+    action: str
+    files: list[SandboxFileIn] = Field(default_factory=list)
+
+
+_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{4,32}$")
+_SKIP_DIRS = {".git", "node_modules", ".opencode", ".cache", "__pycache__", ".next"}
+_ACTION_PROMPTS = {
+    "start": "Verify this project starts correctly and fix any startup errors with minimal changes. Keep the existing structure and stack.",
+    "build": "Build or type-check this project and fix any build errors with minimal changes. Keep the existing structure and stack.",
+    "test": "Run the project's available tests and checks, and fix straightforward failures with minimal changes. If there are no tests, verify the main entry point and report that.",
+}
+
+
+def _validate_sandbox_files(files) -> None:
+    if len(files) > 100:
+        raise HTTPException(status_code=422, detail="too many files (max 100)")
+    total = 0
+    for f in files:
+        p = f.path
+        if not p or len(p) > 180 or p.startswith("/") or "\\" in p:
+            raise HTTPException(status_code=422, detail=f"unsafe path: {p[:80]}")
+        if any(part in ("", ".", "..") for part in p.split("/")):
+            raise HTTPException(status_code=422, detail=f"unsafe path: {p[:80]}")
+        if len(f.content) > 100_000:
+            raise HTTPException(status_code=422, detail="file content too large")
+        total += len(f.content)
+    if total > 900_000:
+        raise HTTPException(status_code=422, detail="project payload too large")
+
+
+def _write_workspace(workspace: Path, files) -> None:
+    workspace.mkdir(parents=True, exist_ok=True)
+    root = workspace.resolve()
+    for f in files:
+        target = (workspace / f.path).resolve()
+        if root not in target.parents and target != root:
+            raise HTTPException(status_code=422, detail="unsafe path")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(f.content, encoding="utf-8")
+
+
+def _read_workspace(workspace: Path):
+    out = []
+    total = 0
+    for path in sorted(workspace.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(workspace)
+        if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if path.stat().st_size > 100_000:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        if total + len(content) > 900_000:
+            break
+        total += len(content)
+        out.append({"path": rel.as_posix(), "content": content})
+        if len(out) >= 100:
+            break
+    return out
+
+
+def _extract_logs(stdout_text: str, stderr_text: str, returncode: int) -> list[str]:
+    logs: list[str] = []
+    for line in stdout_text.splitlines()[-400:]:
+        line = line.strip()
+        if not line:
+            continue
+        text = None
+        try:
+            obj = json.loads(line)
+        except Exception:
+            text = line
+        else:
+            candidates: list[str] = []
+
+            def walk(v, depth=0):
+                if depth > 4:
+                    return
+                if isinstance(v, str):
+                    candidates.append(v)
+                elif isinstance(v, dict):
+                    for k in ("text", "content", "message"):
+                        if isinstance(v.get(k), str):
+                            candidates.append(v[k])
+                    for vv in v.values():
+                        walk(vv, depth + 1)
+                elif isinstance(v, list):
+                    for vv in v:
+                        walk(vv, depth + 1)
+
+            walk(obj)
+            text = candidates[0] if candidates else None
+        if text:
+            logs.append(text.strip()[:500])
+    if returncode != 0 and stderr_text.strip():
+        logs.append(stderr_text.strip()[-2000:])
+    return logs[-60:] or ["Sandbox action completed."]
+
+
+@app.get("/sandbox/status", dependencies=[Depends(check_key)])
+def sandbox_status():
+    binary = _opencode_bin()
+    return {"running": _sandbox_running, "waiting": _sandbox_waiting,
+            "maxConcurrent": SANDBOX_CONCURRENCY,
+            "opencode": Path(binary).exists() or shutil.which(binary) is not None,
+            "routerConfigured": bool(ROUTER_API_KEY)}
+
+
+@app.post("/sandbox/run", dependencies=[Depends(check_key)])
+async def sandbox_run(req: SandboxRunRequest):
+    global _sandbox_running, _sandbox_waiting
+    if not _SESSION_RE.match(req.sessionId):
+        raise HTTPException(status_code=422, detail="invalid sessionId")
+    if req.action not in _ACTION_PROMPTS:
+        raise HTTPException(status_code=422, detail="invalid action")
+    _validate_sandbox_files(req.files)
+    if not ROUTER_API_KEY:
+        raise HTTPException(status_code=503, detail="sandbox router key not configured on server")
+    binary = _opencode_bin()
+    if not (Path(binary).exists() or shutil.which(binary)):
+        raise HTTPException(status_code=503, detail="opencode binary not installed on server")
+    workspace = SANDBOX_ROOT / req.sessionId
+    _sandbox_waiting += 1
+    semaphore = _get_sandbox_semaphore()
+    await semaphore.acquire()
+    _sandbox_waiting -= 1
+    _sandbox_running += 1
+    try:
+        _write_workspace(workspace, req.files)
+        file_list = ", ".join(f.path for f in req.files[:20]) or "(empty project)"
+        prompt = (f"{_ACTION_PROMPTS[req.action]} Project files: {file_list}. "
+                  "Work only inside this directory. Do not access secrets or files outside it.")
+        env = {**os.environ, "HOME": str(Path.home()), "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+        proc = await asyncio.create_subprocess_exec(
+            binary, "run", "--standalone", "--auto", "--format", "json",
+            "--model", "mirus/auto", prompt,
+            cwd=str(workspace), env=env,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+        timed_out = False
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=SANDBOX_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                out, err = await proc.communicate()
+            except Exception:
+                out, err = b"", b""
+        logs = _extract_logs(out.decode("utf-8", "ignore"), err.decode("utf-8", "ignore"), proc.returncode or 0)
+        if timed_out:
+            logs.append(f"Sandbox run timed out after {SANDBOX_TIMEOUT_SECONDS}s.")
+        return {"state": "RUNNING", "ok": proc.returncode == 0 and not timed_out,
+                "demo": False, "machineId": "azure-opencode", "logs": logs,
+                "files": _read_workspace(workspace)}
+    finally:
+        _sandbox_running -= 1
+        semaphore.release()

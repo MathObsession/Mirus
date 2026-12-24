@@ -27,7 +27,7 @@ const offlineHealth: HealthStatus = {
   ollamaCodeModel: "qwen2.5-coder:3b",
   ollamaCodeAvailable: false,
   hostProviderCount: 0,
-  instaboxConfigured: false,
+  azureSandboxConfigured: false,
   remoteAvailable: false,
   remoteLowUsage: false,
 };

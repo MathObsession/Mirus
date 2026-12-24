@@ -6,9 +6,10 @@ cd "$(dirname "$0")"
 sudo apt-get update -qq
 sudo apt-get install -y -qq python3-venv python3-pip ca-certificates >/dev/null
 
-# B2ats_v2 has limited RAM; a 2 GB swap file keeps torch from OOMing.
+# B2ats_v2 has limited RAM; a 16 GB swap file absorbs the model plus
+# sandbox sessions without OOM-killing (swap is slow, but preferable to death).
 if ! sudo swapon --show | grep -q '/swapfile'; then
-  sudo fallocate -l 2G /swapfile
+  sudo fallocate -l 16G /swapfile
   sudo chmod 600 /swapfile
   sudo mkswap /swapfile >/dev/null
   sudo swapon /swapfile
@@ -31,6 +32,15 @@ fi
 # The ngrok authtoken config must already exist at ~/.config/ngrok/ngrok.yml
 # for the VM user (never commit it). Without --url the agent uses the
 # account's persistent dev domain.
+
+if ! command -v opencode >/dev/null; then
+  curl -fsSL -o /tmp/opencode.tgz https://github.com/anomalyco/opencode/releases/latest/download/opencode-linux-x64.tar.gz
+  sudo tar xzf /tmp/opencode.tgz -C /usr/local/bin opencode
+  sudo chmod +x /usr/local/bin/opencode
+fi
+mkdir -p ~/.config/opencode ~/mirus-sessions
+cp -f opencode.json ~/.config/opencode/opencode.json
+# MIRUS_ROUTER_API_KEY must be present in service.env (never commit it).
 
 sudo cp mirus-model.service /etc/systemd/system/mirus-model.service
 sudo cp mirus-ngrok.service /etc/systemd/system/mirus-ngrok.service

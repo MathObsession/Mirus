@@ -9,5 +9,5 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const [scorer, ollama, gateway] = await Promise.all([getScorerBankStatus(), getOllamaStatus(), gatewayHealth()]);
-  return NextResponse.json({ ...scorer, ...ollama, ...gateway, liveScorerConfigured: isLiveScorerConfigured(), liveScorerStatus: getLiveScorerStatus(), hostProviderCount: getHostProviders().length, instaboxConfigured: Boolean(process.env.INSTABOX_API_KEY || process.env.INSTABOX_API) }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ ...scorer, ...ollama, ...gateway, liveScorerConfigured: isLiveScorerConfigured(), liveScorerStatus: getLiveScorerStatus(), hostProviderCount: getHostProviders().length, azureSandboxConfigured: Boolean(process.env.AZURE_MODEL_URL && process.env.AZURE_MODEL_API_KEY) }, { headers: { "Cache-Control": "no-store" } });
 }

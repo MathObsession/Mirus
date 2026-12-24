@@ -41,7 +41,7 @@ const MODES = [
   },
 ] as const;
 
-const STACK = ["Next.js", "Deployxa", "InstaBox", "Azure", "Tailscale", "Render"] as const;
+const STACK = ["Next.js", "Deployxa", "OpenCode", "Azure", "Tailscale", "Render"] as const;
 
 const MARQUEE = [
   ["273", "Technical Primitives"],
@@ -50,7 +50,7 @@ const MARQUEE = [
   ["2", "Scores per Blueprint"],
   ["C1 BLOOM", "Released Weights"],
   ["DEPLOYXA", "Production Hosting"],
-  ["INSTABOX", "Isolated Sandboxes"],
+  ["OPENCODE", "Isolated Sandboxes"],
   ["BYOK", "Bring your own key"],
 ] as const;
 

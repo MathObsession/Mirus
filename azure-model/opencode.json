@@ -1,0 +1,22 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "mirus/auto",
+  "providers": {
+    "mirus": {
+      "name": "Mirus Router",
+      "env": ["MIRUS_ROUTER_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://mirus.deployxa.online/api/v1"
+      },
+      "models": {
+        "auto": {
+          "name": "Mirus Auto",
+          "modelID": "mirus-auto",
+          "limit": { "context": 128000, "output": 16384 },
+          "capabilities": { "tools": true }
+        }
+      }
+    }
+  }
+}
