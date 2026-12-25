@@ -57,7 +57,7 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
   const groups = useMemo(() => {
     const present = [...new Set(mechanismMap.map((point) => point.group))];
     const ordered = [...GROUP_ORDER.filter((group) => present.includes(group)), ...present.filter((group) => !GROUP_ORDER.includes(group)).sort()];
-    return ordered.map((group, index) => {
+    const base = ordered.map((group, index) => {
       const points = mechanismMap.filter((point) => point.group === group);
       const positions = points.map((point) => scenePosition(point));
       const centroid = positions.reduce(
@@ -81,6 +81,38 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
         ry: (Math.max(...ys) - Math.min(...ys)) / 2 + 10,
       };
     });
+    // Spread anchors far apart: expand from the center, then relax overlaps
+    // to a minimum separation while springing back toward the original layout.
+    const anchors = base.map((entry) => ({ x: entry.x * 2.4, y: entry.y * 2.2, ox: entry.x * 2.4, oy: entry.y * 2.2 }));
+    for (let iter = 0; iter < 240; iter += 1) {
+      for (let i = 0; i < anchors.length; i += 1) {
+        for (let j = i + 1; j < anchors.length; j += 1) {
+          const dx = anchors[j].x - anchors[i].x;
+          const dy = anchors[j].y - anchors[i].y;
+          const distance = Math.hypot(dx, dy);
+          if (distance >= 115) continue;
+          if (distance < 0.01) {
+            anchors[j].x += 12;
+            anchors[j].y += 9;
+            continue;
+          }
+          const push = ((115 - distance) / 2) * 0.5;
+          const ux = dx / distance;
+          const uy = dy / distance;
+          anchors[i].x -= ux * push;
+          anchors[i].y -= uy * push;
+          anchors[j].x += ux * push;
+          anchors[j].y += uy * push;
+        }
+      }
+      for (const anchor of anchors) {
+        anchor.x += (anchor.ox - anchor.x) * 0.02;
+        anchor.y += (anchor.oy - anchor.y) * 0.02;
+        anchor.x = Math.max(-240, Math.min(240, anchor.x));
+        anchor.y = Math.max(-155, Math.min(155, anchor.y));
+      }
+    }
+    return base.map((entry, index) => ({ ...entry, x: anchors[index].x, y: anchors[index].y, z: entry.z * 1.5 }));
   }, []);
 
   function toggleGroup(group: string) {
