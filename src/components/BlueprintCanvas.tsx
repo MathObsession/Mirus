@@ -334,16 +334,17 @@ export default function BlueprintCanvas(props: Props) {
   const mapDisabled = props.isGeneratingReport || phase === "contacting" || phase === "openingSandbox";
 
   return <section className="canvas" aria-label="Selected app blueprint">
-    <div className="plot-panel sketch-map-panel">
-      <div className="panel-title">Mechanism field · select fields to build on</div>
-      {phase === "ready" ? (
-        <div className="chat-start">
-          <div className="chat-bubble">
-            <p>Ready when you are — I’ll lay out the fields for this sketch.</p>
-            <button type="button" className="primary-button" onClick={startSketching}>Start Sketching</button>
-          </div>
+    {phase === "ready" ? (
+      <div className="chat-start">
+        <div className="chat-bubble">
+          <p>Ready when you are — I’ll lay out the fields for this sketch.</p>
+          <button type="button" className="primary-button" onClick={startSketching}>Start Sketching</button>
         </div>
-      ) : mapReady ? (
+      </div>
+    ) : (
+      <div className="plot-panel sketch-map-panel">
+        <div className="panel-title">Mechanism field · select fields to build on</div>
+        {mapReady ? (
         <div className="map-appear" key={layoutSeed}>
           <MechanismMap selectedGroups={selectedGroups} onToggleGroup={toggleGroup} onClearGroups={() => setSelectedGroups([])} disabled={mapDisabled} layoutSeed={layoutSeed} />
         </div>
@@ -352,8 +353,9 @@ export default function BlueprintCanvas(props: Props) {
           <AgentLine key={`greet-${nonce}`} text={greeting} />
           <AgentLine key={`prep-${nonce}`} text={preparing} subtle speed={85} />
         </div>
-      )}
-    </div>
+        )}
+      </div>
+    )}
 
     {phase === "ask" && selectedGroups.length > 0 && (
       <div className="chat-question">
