@@ -47,57 +47,19 @@ const GROUP_PALETTE = [
   "#b89a4a", "#b85b7a", "#4a9a9e", "#7a8a4a", "#9a6a8a",
 ];
 
-const W = 300;
-const H = 170;
-const PAD = 8;
-const CELL_SIZE = 18;
-
-function px(point: MechanismMapPoint) {
-  return PAD + (point.x / 100) * (W - 2 * PAD);
-}
-
-function py(point: MechanismMapPoint) {
-  return PAD + (point.y / 100) * (H - 2 * PAD);
-}
-
 function scenePosition(point: MechanismMapPoint): [number, number, number] {
   return [(point.x - 50) * 2, (50 - point.y) * 2, (point.z - 50) * 2];
 }
 
 export default function MechanismMap({ onCombinePins, disabled }: { onCombinePins: (pins: MechanismPin[]) => void; disabled?: boolean }) {
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
-  const [hovered, setHovered] = useState<MechanismMapPoint | null>(null);
-
-  // Keep one representative dot per grid cell (closest to the cell center) so
-  // the map shows fewer, larger, evenly spaced markers instead of dense clutter.
-  const displayedPoints = useMemo(() => {
-    const cells = new Map<string, MechanismMapPoint>();
-    for (const point of mechanismMap) {
-      const col = Math.floor(px(point) / CELL_SIZE);
-      const row = Math.floor(py(point) / CELL_SIZE);
-      const key = `${col}:${row}`;
-      const existing = cells.get(key);
-      if (!existing) {
-        cells.set(key, point);
-        continue;
-      }
-      const centerX = (col + 0.5) * CELL_SIZE;
-      const centerY = (row + 0.5) * CELL_SIZE;
-      const dNew = Math.hypot(px(point) - centerX, py(point) - centerY);
-      const dOld = Math.hypot(px(existing) - centerX, py(existing) - centerY);
-      if (dNew < dOld) cells.set(key, point);
-    }
-    return [...cells.values()];
-  }, []);
 
   const groups = useMemo(() => {
     const present = [...new Set(mechanismMap.map((point) => point.group))];
     const ordered = [...GROUP_ORDER.filter((group) => present.includes(group)), ...present.filter((group) => !GROUP_ORDER.includes(group)).sort()];
     return ordered.map((group, index) => {
-      const allPoints = mechanismMap.filter((point) => point.group === group);
-      const visible = displayedPoints.filter((point) => point.group === group);
-      const basis = visible.length ? visible : allPoints;
-      const positions = basis.map((point) => scenePosition(point));
+      const points = mechanismMap.filter((point) => point.group === group);
+      const positions = points.map((point) => scenePosition(point));
       const centroid = positions.reduce(
         (acc, pos) => [acc[0] + pos[0], acc[1] + pos[1], acc[2] + pos[2]] as [number, number, number],
         [0, 0, 0] as [number, number, number],
@@ -105,19 +67,21 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
       const x = centroid[0] / positions.length;
       const y = centroid[1] / positions.length;
       const z = centroid[2] / positions.length;
-      const radius = Math.max(...positions.map((pos) => Math.hypot(pos[0] - x, pos[1] - y, pos[2] - z))) + 6;
+      const xs = positions.map((pos) => pos[0]);
+      const ys = positions.map((pos) => pos[1]);
       return {
         group,
-        count: allPoints.length,
+        count: points.length,
         color: GROUP_PALETTE[index % GROUP_PALETTE.length],
         shortLabel: GROUP_SHORT_LABELS[group] ?? group,
         x,
         y,
         z,
-        radius,
+        rx: (Math.max(...xs) - Math.min(...xs)) / 2 + 10,
+        ry: (Math.max(...ys) - Math.min(...ys)) / 2 + 10,
       };
     });
-  }, [displayedPoints]);
+  }, []);
 
   function toggleGroup(group: string) {
     setSelectedGroups((current) => (current.includes(group) ? current.filter((item) => item !== group) : [...current, group]));
@@ -143,17 +107,15 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
         </span>
       </div>
       <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#fbf8f1", border: "1px solid #e7dfcf", overflow: "hidden" }}>
-        <MechanismScene3D points={displayedPoints} groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} onHover={setHovered} />
+        <MechanismScene3D groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} />
       </div>
       <div style={{ marginTop: 6, color: "var(--deep-slate, #44546a)", fontSize: 12 }}>
         Drag to orbit · scroll to zoom
       </div>
       <div aria-live="polite" style={{ minHeight: 34, marginTop: 2, color: "var(--deep-slate, #44546a)", fontSize: 12, lineHeight: 1.5 }}>
-        {hovered
-          ? `${hovered.label} · ${hovered.group}`
-          : selectedGroups.length
-            ? `Selected: ${selectedGroups.join(" · ")}. Generate randomly picks 1 idea from each.`
-            : "Click a labeled field to select it. Generate randomly picks one idea from each selected field."}
+        {selectedGroups.length
+          ? `Selected: ${selectedGroups.join(" · ")}. Generate randomly picks 1 idea from each.`
+          : "Click a labeled field to select it. Generate randomly picks one idea from each selected field."}
       </div>
       {!!selectedGroups.length && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
