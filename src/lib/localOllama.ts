@@ -60,7 +60,12 @@ export async function draftProductIdea(topic: string, blueprint: Blueprint, avoi
   const asksForAI = /\b(ai|artificial intelligence|llm|chatbot|machine learning)\b/i.test(topic);
   const addsUnaskedAI = !asksForAI && /\b(ai-powered|ai-driven|artificial intelligence|language model|chatbot|machine learning)\b/i.test(ideaText);
   const titleWords = title.split(/\s+/);
-  if (title.length < 4 || titleWords.length < 2 || titleWords.length > 10 || thesis.length < 35 || thesis.split(/\s+/).length < 16 || jargon.test(ideaText) || namesMechanisms || addsUnaskedAI || domainMatches && !domainMatches.test(ideaText)) return null;
+  const genericTitleWords = new Set(["health", "system", "tool", "tools", "app", "apps", "platform", "manager", "tracker", "planner", "helper", "assistant", "software", "project", "board", "dashboard", "diagnosis", "treatment"]);
+  const titleTokens = titleWords.map((word) => word.toLowerCase().replace(/[^a-z0-9-]/g, "")).filter((word) => word.length >= 4 && !genericTitleWords.has(word));
+  const topicTokens = new Set(topic.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+  const blueprintTokens = new Set(blueprint.title.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+  const hasSpecificTitleToken = titleTokens.some((word) => topicTokens.has(word) || blueprintTokens.has(word));
+  if (title.length < 4 || titleWords.length < 2 || titleWords.length > 10 || thesis.length < 35 || thesis.split(/\s+/).length < 16 || jargon.test(ideaText) || namesMechanisms || addsUnaskedAI || !hasSpecificTitleToken || domainMatches && !domainMatches.test(ideaText)) return null;
   return { title, thesis };
 }
 

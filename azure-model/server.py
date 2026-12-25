@@ -10,21 +10,27 @@ Tokens are cluster IDs 0-272; 273 is BOS/EOS. Total length is capped at the
 checkpoint's max_seq_len.
 """
 import asyncio
+import fcntl
+import hashlib
 import hmac
 import http.client
 import json
 import math
 import os
+import pty
 import re
 import shutil
 import signal
+import struct
+import termios
 import threading
+import time
 from pathlib import Path
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel, Field
 
 SPECIAL = 273
@@ -349,9 +355,9 @@ async def sandbox_run(req: SandboxRunRequest):
         prompt = (f"{base_prompt} Project files: {file_list}. "
                   "Work only inside this directory. Do not access secrets or files outside it.")
         env = {**os.environ, "HOME": str(Path.home()), "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+        cmd = _sandbox_cmd(binary, workspace, env, ["run", "--standalone", "--auto", "--format", "json", "--model", "mirus/auto", prompt])
         proc = await asyncio.create_subprocess_exec(
-            binary, "run", "--standalone", "--auto", "--format", "json",
-            "--model", "mirus/auto", prompt,
+            *cmd,
             cwd=str(workspace), env=env,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
@@ -505,3 +511,104 @@ async def draft_generate(request: Request):
     body = await request.body()
     status, data = await asyncio.to_thread(_proxy_ollama, "POST", "generate", body)
     return Response(content=data, status_code=status, media_type="application/json")
+
+
+def _sandbox_cmd(binary, workspace, env, args):
+    """Run a command inside bubblewrap when available (binary must live under /usr)."""
+    if shutil.which("bwrap") and binary.startswith("/usr/"):
+        cmd = [
+            "bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/lib", "/lib",
+            "--ro-bind", "/lib64", "/lib64", "--ro-bind", "/etc", "/etc",
+            "--bind", str(workspace), str(workspace),
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+            "--chdir", str(workspace),
+            "--setenv", "HOME", str(workspace),
+            "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
+            "--setenv", "OPENCODE_DISABLE_AUTOUPDATE", "1",
+        ]
+        if env.get("MIRUS_ROUTER_API_KEY"):
+            cmd += ["--setenv", "MIRUS_ROUTER_API_KEY", env["MIRUS_ROUTER_API_KEY"]]
+        if env.get("TERM"):
+            cmd += ["--setenv", "TERM", env["TERM"]]
+        return cmd + [binary, *args]
+    return [binary, *args]
+
+
+@app.websocket("/sandbox/{session_id}/terminal/ws")
+async def sandbox_terminal(websocket: WebSocket, session_id: str):
+    if not _SESSION_RE.match(session_id):
+        await websocket.close(code=4400)
+        return
+    token = websocket.query_params.get("token", "")
+    exp_str, _, sig = token.partition(".")
+    try:
+        exp = int(exp_str)
+    except ValueError:
+        exp = 0
+    expected = hmac.new(API_KEY.encode(), f"{session_id}:{exp_str}".encode(), hashlib.sha256).hexdigest() if API_KEY else ""
+    if not API_KEY or exp < int(time.time()) or not sig or not hmac.compare_digest(sig, expected):
+        await websocket.close(code=4401)
+        return
+    binary = _opencode_bin()
+    if not (Path(binary).exists() or shutil.which(binary)):
+        await websocket.close(code=4503)
+        return
+    workspace = SANDBOX_ROOT / session_id
+    workspace.mkdir(parents=True, exist_ok=True)
+    await websocket.accept()
+    master_fd, slave_fd = pty.openpty()
+    env = {**os.environ, "HOME": str(workspace), "TERM": "xterm-256color", "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+    cmd = _sandbox_cmd(binary, workspace, env, [])
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
+        cwd=str(workspace), env=env, start_new_session=True,
+    )
+    os.close(slave_fd)
+
+    async def pump_out():
+        while True:
+            try:
+                data = await asyncio.to_thread(os.read, master_fd, 4096)
+            except OSError:
+                return
+            if not data:
+                return
+            await websocket.send_bytes(data)
+
+    async def pump_in():
+        while True:
+            msg = await websocket.receive()
+            if msg["type"] == "websocket.disconnect":
+                return
+            text = msg.get("text")
+            if text:
+                try:
+                    parsed = json.loads(text)
+                    if isinstance(parsed, dict) and parsed.get("type") == "resize":
+                        cols = max(2, int(parsed.get("cols") or 80))
+                        rows = max(2, int(parsed.get("rows") or 24))
+                        fcntl.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+                        continue
+                except Exception:
+                    pass
+                os.write(master_fd, text.encode())
+                continue
+            chunk = msg.get("bytes")
+            if chunk:
+                os.write(master_fd, chunk)
+
+    out_task = asyncio.create_task(pump_out())
+    in_task = asyncio.create_task(pump_in())
+    try:
+        await asyncio.wait({out_task, in_task}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in (out_task, in_task):
+            task.cancel()
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass

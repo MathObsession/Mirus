@@ -52,6 +52,8 @@ if ! command -v ollama >/dev/null; then
 fi
 ollama pull qwen2.5:0.5b-instruct || true
 
+sudo apt-get install -y -qq bubblewrap >/dev/null
+
 sudo cp mirus-model.service /etc/systemd/system/mirus-model.service
 sudo cp mirus-ngrok.service /etc/systemd/system/mirus-ngrok.service
 sudo systemctl daemon-reload

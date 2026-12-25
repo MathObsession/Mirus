@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Terminal as XTerm } from "@xterm/xterm";
+import type { FitAddon as FitAddonType } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
 import { MdClose, MdPlayArrow } from "react-icons/md";
 import type { ProjectFile } from "@/lib/types";
 
@@ -13,6 +16,69 @@ type Props = {
   onGenerateCode: () => void;
 };
 
+function TerminalPane({ sessionId }: { sessionId: string }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState("Connecting…");
+
+  useEffect(() => {
+    if (!hostRef.current || !sessionId) return;
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let terminal: XTerm | null = null;
+    let fitAddon: FitAddonType | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    (async () => {
+      const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]);
+      if (disposed || !hostRef.current) return;
+      terminal = new Terminal({ cursorBlink: true, fontSize: 12, fontFamily: "var(--font-mono), monospace", theme: { background: "#0b0b0d", foreground: "#e8e8e8", cursor: "#ffffff" } });
+      fitAddon = new FitAddon();
+      terminal.loadAddon(fitAddon);
+      terminal.open(hostRef.current);
+      fitAddon.fit();
+      setStatus("Requesting terminal…");
+      const tokenResponse = await fetch("/api/sandbox/terminal-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId }),
+      });
+      const tokenData = await tokenResponse.json().catch(() => ({})) as { url?: string; message?: string };
+      if (disposed) return;
+      if (!tokenResponse.ok || !tokenData.url) {
+        setStatus(tokenData.message ?? "Terminal unavailable.");
+        terminal.writeln("\r\nTerminal unavailable. Run OpenCode build instead.");
+        return;
+      }
+      socket = new WebSocket(tokenData.url);
+      socket.binaryType = "arraybuffer";
+      socket.onopen = () => {
+        setStatus("Connected — live OpenCode session in your sandbox.");
+        fitAddon?.fit();
+        if (socket && terminal) socket.send(JSON.stringify({ type: "resize", cols: terminal.cols, rows: terminal.rows }));
+      };
+      socket.onmessage = (event) => {
+        if (typeof event.data === "string") terminal?.write(event.data);
+        else if (event.data instanceof ArrayBuffer) terminal?.write(new Uint8Array(event.data));
+      };
+      socket.onerror = () => setStatus("Terminal connection error.");
+      socket.onclose = () => setStatus("Terminal disconnected.");
+      terminal.onData((data) => { if (socket?.readyState === WebSocket.OPEN) socket.send(data); });
+      resizeObserver = new ResizeObserver(() => {
+        fitAddon?.fit();
+        if (socket?.readyState === WebSocket.OPEN && terminal) socket.send(JSON.stringify({ type: "resize", cols: terminal.cols, rows: terminal.rows }));
+      });
+      if (hostRef.current) resizeObserver.observe(hostRef.current);
+    })();
+    return () => { disposed = true; resizeObserver?.disconnect(); socket?.close(); terminal?.dispose(); };
+  }, [sessionId]);
+
+  return (
+    <div className="create-terminal">
+      <div ref={hostRef} className="create-terminal-host" aria-label="OpenCode terminal" />
+      <p className="rail-help" style={{ margin: "6px 0 0" }}>{status}</p>
+    </div>
+  );
+}
+
 export default function CreateProjectOverlay({ files, sketchName, promptText, generatingCode, onClose, onGenerateCode }: Props) {
   const [draftFiles, setDraftFiles] = useState<ProjectFile[]>(files);
   const [prevFiles, setPrevFiles] = useState(files);
@@ -24,7 +90,7 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
   const [repo, setRepo] = useState("");
   const [result, setResult] = useState("");
   const [chatDraft, setChatDraft] = useState("");
-  const [activeTab, setActiveTab] = useState<"code" | "website">("code");
+  const [activeTab, setActiveTab] = useState<"code" | "website" | "terminal">("code");
 
   if (prevFiles !== files) {
     setPrevFiles(files);
@@ -209,8 +275,9 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
       <div className="create-tabs" role="tablist" aria-label="Workspace views">
         <button type="button" role="tab" aria-selected={activeTab === "code"} className={`create-tab${activeTab === "code" ? " active" : ""}`} onClick={() => setActiveTab("code")}>Code</button>
         <button type="button" role="tab" aria-selected={activeTab === "website"} className={`create-tab${activeTab === "website" ? " active" : ""}`} onClick={() => setActiveTab("website")}>Website</button>
+        <button type="button" role="tab" aria-selected={activeTab === "terminal"} className={`create-tab${activeTab === "terminal" ? " active" : ""}`} onClick={() => setActiveTab("terminal")}>Terminal</button>
       </div>
-      <div className={activeTab === "website" ? "create-overlay-body website-only" : "create-overlay-body"}>
+      <div className={activeTab === "website" ? "create-overlay-body website-only" : activeTab === "terminal" ? "create-overlay-body terminal-only" : "create-overlay-body"}>
         <div className="create-files">
           <div className="create-actions">
             <button type="button" className="primary-button" onClick={onGenerateCode} disabled={generatingCode || busy !== null}><MdPlayArrow size={14} /> {generatingCode ? "Generating files…" : "Generate starter files"}</button>
@@ -255,6 +322,7 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
             {logs.map((line, index) => <div key={`${index}-${line.slice(0, 24)}`}>{line}</div>)}
           </div>
         </div>
+        {activeTab === "terminal" && <div className="create-terminal-pane"><TerminalPane sessionId={sessionId} /></div>}
         <div className="create-side">
           <section className="create-preview" aria-label="Project preview">
             <div className="drawer-section-title">Preview</div>
