@@ -69,9 +69,9 @@ export async function POST(request: NextRequest) {
   const passingLocal = ranked.find((entry) => meetsBlueprintThresholds(entry.blueprint))?.blueprint;
   const localSelected = passingLocal ?? ranked[0]?.blueprint ?? mockBlueprints.find((blueprint) => blueprint.primitiveCount === primitiveCount) ?? mockBlueprints[0];
   const c1Combination = await generateLiveBlueprint(topic, primitiveCount, beta, avoidIds);
-  const c1Passes = Boolean(c1Combination && meetsScoreThresholds(c1Combination.viabilityScore, c1Combination.blindSpotScore));
+  const c1Passes = Boolean(c1Combination && meetsScoreThresholds(c1Combination.viabilityScore, c1Combination.blindSpotScore) && !(c1Combination.id && avoidIds.includes(c1Combination.id)));
   const azureCombination = c1Passes ? null : await generateCoherenceCombination(topic, primitiveCount, seedTokenIds.length ? seedTokenIds : undefined);
-  const azurePasses = Boolean(!c1Passes && azureCombination && meetsScoreThresholds(azureCombination.viabilityScore, azureCombination.blindSpotScore));
+  const azurePasses = Boolean(!c1Passes && azureCombination && meetsScoreThresholds(azureCombination.viabilityScore, azureCombination.blindSpotScore) && !(azureCombination.id && avoidIds.includes(azureCombination.id)));
   const liveCombination = c1Passes ? c1Combination : azurePasses ? azureCombination : null;
   const selected = liveCombination ? applyLiveCombination(passingLocal ?? localSelected, liveCombination, topic) : passingLocal;
   if (!selected) {

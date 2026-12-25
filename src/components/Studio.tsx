@@ -17,7 +17,7 @@ import type { Blueprint, ChatMessage, ComputeMode, HealthStatus, ProjectFile, Re
 import { byokHeaders, loadVault } from "@/lib/byokVault";
 import { useToast } from "@/components/ToastProvider";
 import { buildEngineeringPrompt } from "@/lib/promptTemplate";
-import { MdAdd, MdChat, MdChevronLeft, MdChevronRight, MdDelete, MdDescription, MdLogout, MdTune } from "react-icons/md";
+import { MdAdd, MdChat, MdChevronLeft, MdChevronRight, MdClose, MdDelete, MdDescription, MdLogout, MdTune } from "react-icons/md";
 
 const offlineHealth: HealthStatus = {
   scorerSource: "curated-fixtures",
@@ -87,6 +87,7 @@ export default function Studio() {
   const [sketches, setSketches] = useState<SketchRecord[]>([]);
   const [sketchesKey, setSketchesKey] = useState<string | null>(null);
   const [activeSketchId, setActiveSketchId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const pendingSketchRef = useRef<{ id: string; name: string; type: "auto" | "manual" } | null>(null);
   const [computeMode, setComputeMode] = useState<ComputeMode>("host-pool-7");
   const [quota, setQuota] = useState<WeeklyQuota | null>(null);
@@ -419,7 +420,14 @@ export default function Studio() {
                 <span className="sketch-item-name">{sketch.name}</span>
                 <span className="sketch-item-meta">{sketch.type.toUpperCase()} · {new Date(sketch.createdAt).toLocaleDateString()}</span>
               </div>
-              <button type="button" className="icon-button" aria-label={`Delete sketch ${sketch.name}`} onClick={(event) => { event.stopPropagation(); deleteSketch(sketch.id); }}><MdDelete size={15} /></button>
+              {confirmDeleteId === sketch.id ? (
+                <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                  <button type="button" className="text-button" aria-label={`Confirm delete sketch ${sketch.name}`} onClick={(event) => { event.stopPropagation(); setConfirmDeleteId(null); deleteSketch(sketch.id); }}>Delete?</button>
+                  <button type="button" className="icon-button" aria-label="Cancel delete" onClick={(event) => { event.stopPropagation(); setConfirmDeleteId(null); }}><MdClose size={14} /></button>
+                </span>
+              ) : (
+                <button type="button" className="icon-button" aria-label={`Delete sketch ${sketch.name}`} onClick={(event) => { event.stopPropagation(); setConfirmDeleteId(sketch.id); }}><MdDelete size={15} /></button>
+              )}
             </div>
           )) : <p className="rail-help">No sketches yet. Create one to start.</p>}
         </div>

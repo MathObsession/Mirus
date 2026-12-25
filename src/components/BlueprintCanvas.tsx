@@ -47,6 +47,8 @@ export default function BlueprintCanvas(props: Props) {
       </div>
     </div>
 
+    <div className="sketch-main-grid">
+      <div className="sketch-main-col">
     {props.report && <section className="report-overview has-report" aria-label="App idea" aria-live="polite">
       <div className="report-overview-head"><h2>App idea</h2><span className="report-source">{props.report.overviewSource}</span></div>
       <p>{props.report.overview}</p>
@@ -73,9 +75,11 @@ export default function BlueprintCanvas(props: Props) {
       </div>)}
     </section>
 
-    <section className="architecture-row">
-      <div className="plot-panel"><div className="panel-title">Mechanism field · pin concepts to combine</div><MechanismMap onCombinePins={props.onCombinePins} disabled={props.isGeneratingReport} /></div>
-    </section>
+      </div>
+      <aside className="sketch-side-col">
+        <div className="plot-panel"><div className="panel-title">Mechanism field · pin concepts to combine</div><MechanismMap onCombinePins={props.onCombinePins} disabled={props.isGeneratingReport} /></div>
+      </aside>
+    </div>
 
     <details className="inspector"><summary><span>Prompt Inspector · C1 Bloom build brief</span><span>EXPAND +</span></summary><div className="inspector-content"><pre className="prompt-block">{props.promptText}</pre><div className="title-actions"><button className="outline-button" onClick={props.onDraftPrompt} disabled={props.isDraftingPrompt}><MdPlayArrow size={14} />{props.isDraftingPrompt ? "Preparing…" : "Refresh build brief"}</button><button className="outline-button" onClick={props.onCopyPrompt}><MdContentCopy size={14} /> Copy Prompt</button></div></div></details>
 

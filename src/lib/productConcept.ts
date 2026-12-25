@@ -4,27 +4,26 @@ import { classifyProductDomain } from "@/lib/ideaSelection";
 
 function fallbackTitle(spark: string, blueprint: Blueprint) {
   const text = spark.toLowerCase();
+  const domain = classifyProductDomain(spark);
+  // A domain-matched seed already has a specific title; prefer it over canned
+  // titles so repeated generations don't collapse onto one generic name.
+  if (domain !== "general" && blueprint.productDomain === domain) return blueprint.title;
   if (/appointment|doctor visit|clinic visit/.test(text)) return "Appointment Organizer";
   if (/medication|medicine|refill|pill reminder/.test(text)) return "Medication Reminder";
   if (/health|medical|wellness|symptom/.test(text)) return "Personal Health Planner";
-  if (/algebra/.test(text)) return blueprint.productDomain === "mathematics" ? blueprint.title : "Algebra Practice App";
-  if (/geometry/.test(text)) return blueprint.productDomain === "mathematics" ? blueprint.title : "Geometry Study App";
-  if (/math|mathematics|homework|calculus|equation|formula/.test(text)) return blueprint.productDomain === "mathematics" ? blueprint.title : "Math Study Planner";
+  if (/algebra/.test(text)) return "Algebra Practice App";
+  if (/geometry/.test(text)) return "Geometry Study App";
+  if (/math|mathematics|homework|calculus|equation|formula/.test(text)) return "Math Study Planner";
   if (/budget|expense|spending|saving money/.test(text)) return "Budget Planner";
   if (/travel|trip|vacation/.test(text)) return "Trip Planner";
   if (/meal|recipe|food|grocery/.test(text)) return "Meal Planning App";
   if (/fitness|workout|exercise/.test(text)) return "Fitness Planner";
   if (/music|playlist|song/.test(text)) return "Music Playlist Maker";
   if (/plant|garden/.test(text)) return "Plant Care Tracker";
-  if (/api|endpoint/.test(text)) return "API Test Dashboard";
-  if (/debug|bug|error|fix/.test(text)) return "App Debugging Helper";
-  if (/website|web site|landing page/.test(text)) return "Website Builder";
-  if (/code|coding|developer|programming|software/.test(text)) return "Developer Project Board";
-  const domain = classifyProductDomain(spark);
   if (domain === "cybersecurity") return "Account Safety Checker";
   if (domain === "finance") return "Budget Planner";
   if (domain === "logistics") return "Delivery Tracker";
-  return blueprint.productDomain === "developer-tools" ? "Project Planning App" : blueprint.title;
+  return blueprint.title;
 }
 
 export function describeBlueprintBenefit(blueprint: Blueprint) {
