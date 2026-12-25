@@ -39,7 +39,7 @@ export async function draftProductIdea(topic: string, blueprint: Blueprint, avoi
       prompt: `Create one practical app or website concept for the user's exact request. Health requests stay about health; math requests stay about math or learning; other requests stay in their subjects. Do not turn the product into AI research, a developer tool, or specialist infrastructure unless the user asked for it. This is the user benefit supported by the selected Technical Primitives: ${productBenefit} Use that benefit as one helpful feature inside a familiar app. Do not copy the wording as a tagline. Start with a common user problem, name the intended user, then explain the useful feature and its result. Keep it buildable as a focused web app and understandable outside software engineering. Do not add unrelated features. Never name technical mechanisms in the title or product description. Do not make it AI-powered unless the request asks for AI. For health ideas, organize user-provided or clinician-provided information only; never diagnose or recommend treatment. Avoid academic and infrastructure jargon. Use a plain descriptive title made from common words; do not invent a brand name. Return JSON only: a 2 to 6 word title and a plain-language thesis of 25 to 55 words.\n\nUser request: ${topic}\n${avoidTitles.length ? `Use a different direction from these recent ideas: ${avoidTitles.slice(0, 12).join("; ")}` : ""}\n\nSchema: {"title":"...","thesis":"..."}`,
       options: { temperature: 0.42, top_p: 0.88, num_predict: 240 },
     }),
-    signal: AbortSignal.timeout(24_000),
+    signal: AbortSignal.timeout(120_000),
     cache: "no-store",
   });
   if (!response.ok) throw new Error(`Ollama returned ${response.status}`);
@@ -60,7 +60,7 @@ export async function draftProductIdea(topic: string, blueprint: Blueprint, avoi
   const asksForAI = /\b(ai|artificial intelligence|llm|chatbot|machine learning)\b/i.test(topic);
   const addsUnaskedAI = !asksForAI && /\b(ai-powered|ai-driven|artificial intelligence|language model|chatbot|machine learning)\b/i.test(ideaText);
   const titleWords = title.split(/\s+/);
-  if (title.length < 4 || titleWords.length < 2 || titleWords.length > 8 || thesis.length < 35 || thesis.split(/\s+/).length < 16 || jargon.test(ideaText) || namesMechanisms || addsUnaskedAI || domainMatches && !domainMatches.test(ideaText)) return null;
+  if (title.length < 4 || titleWords.length < 2 || titleWords.length > 10 || thesis.length < 35 || thesis.split(/\s+/).length < 16 || jargon.test(ideaText) || namesMechanisms || addsUnaskedAI || domainMatches && !domainMatches.test(ideaText)) return null;
   return { title, thesis };
 }
 
