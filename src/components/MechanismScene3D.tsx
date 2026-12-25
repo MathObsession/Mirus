@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -27,7 +27,7 @@ type Props = {
   onHover: (point: ScenePoint | null) => void;
 };
 
-// One small dot below each label; no clouds or other geometry.
+// Each group shares one amoeba-deformed sphere design; points only jitter in size.
 
 function cloudColor(base: string, selected: boolean, dimmed: boolean) {
   const color = new THREE.Color(base);
@@ -36,22 +36,50 @@ function cloudColor(base: string, selected: boolean, dimmed: boolean) {
   return `#${color.getHexString()}`;
 }
 
-// Seeded per point so every marker is a differently shaped organic pebble
-// (non-uniform scale + rotation) that stays identical between renders.
-function organicShape(id: number): { scale: [number, number, number]; rotation: [number, number, number] } {
-  let state = (id * 2654435761 + 97) >>> 0;
+// One amoeba design per group: a proper sphere gently undulated by low-frequency
+// trig noise (seeded per group), so every member of a field shares the same shape.
+function amoebaGeometry(seed: number) {
+  const geometry = new THREE.SphereGeometry(1.9, 28, 28);
+  const positions = geometry.attributes.position as THREE.BufferAttribute;
+  const direction = new THREE.Vector3();
+  let state = (seed * 2654435761 + 97) >>> 0;
   const rand = () => {
     state = (state * 1664525 + 1013904223) >>> 0;
     return state / 4294967296;
   };
-  return {
-    scale: [0.75 + rand() * 0.7, 0.62 + rand() * 0.55, 0.75 + rand() * 0.7],
-    rotation: [rand() * Math.PI, rand() * Math.PI, rand() * Math.PI],
-  };
+  const p1 = rand() * Math.PI * 2;
+  const p2 = rand() * Math.PI * 2;
+  const p3 = rand() * Math.PI * 2;
+  const p4 = rand() * Math.PI * 2;
+  const a1 = 0.09 + rand() * 0.05;
+  const a2 = 0.04 + rand() * 0.03;
+  for (let i = 0; i < positions.count; i += 1) {
+    direction.fromBufferAttribute(positions, i).normalize();
+    const displacement =
+      1 +
+      a1 * Math.sin(3 * direction.x + p1) * Math.sin(3 * direction.y + p2) +
+      a2 * Math.sin(5 * direction.z + p3) * Math.sin(4 * direction.x + p4) +
+      a2 * 0.5 * Math.sin(6 * direction.y + p1) * Math.sin(5 * direction.z + p2);
+    const radius = 1.9 * displacement;
+    positions.setXYZ(i, direction.x * radius, direction.y * radius, direction.z * radius);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 export default function MechanismScene3D({ points, groups, selectedGroups, onToggleGroup, onHover }: Props) {
   const colorFor = useMemo(() => new Map(groups.map((entry) => [entry.group, entry.color])), [groups]);
+
+  const geometryByGroup = useMemo(
+    () => new Map(groups.map((entry, index) => [entry.group, amoebaGeometry(index + 1)])),
+    [groups],
+  );
+  const fallbackGeometry = useMemo(() => amoebaGeometry(999), []);
+
+  useEffect(() => () => {
+    geometryByGroup.forEach((geometry) => geometry.dispose());
+    fallbackGeometry.dispose();
+  }, [geometryByGroup, fallbackGeometry]);
   return (
     <Canvas
       camera={{ position: [0, 40, 430], fov: 42, near: 1, far: 1400 }}
@@ -65,18 +93,17 @@ export default function MechanismScene3D({ points, groups, selectedGroups, onTog
       {points.map((point) => {
         const isSelected = selectedGroups.includes(point.group);
         const dimmed = selectedGroups.length > 0 && !isSelected;
-        const shape = organicShape(point.id);
+        const sizeJitter = 0.88 + (Math.abs(Math.sin(point.id * 127.1) * 43758.5453) % 1) * 0.3;
         return (
           <mesh
             key={point.id}
+            geometry={geometryByGroup.get(point.group) ?? fallbackGeometry}
             position={[point.x, point.y, point.z]}
-            scale={shape.scale}
-            rotation={shape.rotation}
+            scale={sizeJitter}
             onClick={(event) => { event.stopPropagation(); onToggleGroup(point.group); }}
             onPointerOver={(event) => { event.stopPropagation(); onHover(point); }}
             onPointerOut={() => onHover(null)}
           >
-            <sphereGeometry args={[1.9, 20, 20]} />
             <meshStandardMaterial color={cloudColor(colorFor.get(point.group) ?? "#8b98a9", isSelected, dimmed)} roughness={0.45} metalness={0} />
           </mesh>
         );
