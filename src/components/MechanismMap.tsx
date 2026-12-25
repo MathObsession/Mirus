@@ -40,6 +40,7 @@ const GROUP_PALETTE = [
 const W = 300;
 const H = 170;
 const PAD = 8;
+const CELL_SIZE = 18;
 
 function px(point: MechanismMapPoint) {
   return PAD + (point.x / 100) * (W - 2 * PAD);
@@ -75,6 +76,28 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
   }, []);
 
   const colorFor = useMemo(() => new Map(groups.map((entry) => [entry.group, entry.color])), [groups]);
+
+  // Keep one representative dot per grid cell (closest to the cell center) so
+  // the map shows fewer, larger, evenly spaced markers instead of dense clutter.
+  const displayedPoints = useMemo(() => {
+    const cells = new Map<string, MechanismMapPoint>();
+    for (const point of mechanismMap) {
+      const col = Math.floor(px(point) / CELL_SIZE);
+      const row = Math.floor(py(point) / CELL_SIZE);
+      const key = `${col}:${row}`;
+      const existing = cells.get(key);
+      if (!existing) {
+        cells.set(key, point);
+        continue;
+      }
+      const centerX = (col + 0.5) * CELL_SIZE;
+      const centerY = (row + 0.5) * CELL_SIZE;
+      const dNew = Math.hypot(px(point) - centerX, py(point) - centerY);
+      const dOld = Math.hypot(px(existing) - centerX, py(existing) - centerY);
+      if (dNew < dOld) cells.set(key, point);
+    }
+    return [...cells.values()];
+  }, []);
 
   function toggleGroup(group: string) {
     setSelectedGroups((current) => (current.includes(group) ? current.filter((item) => item !== group) : [...current, group]));
@@ -119,14 +142,14 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
             opacity={0.85}
           />
         ))}
-        {mechanismMap.map((point) => {
+        {displayedPoints.map((point) => {
           const dimmed = selectedGroups.length > 0 && !selectedGroups.includes(point.group);
           return (
             <circle
               key={point.id}
               cx={px(point)}
               cy={py(point)}
-              r={1.8}
+              r={3.4}
               fill={colorFor.get(point.group) ?? "#8b98a9"}
               fillOpacity={dimmed ? 0.22 : 0.85}
               onMouseEnter={() => setHovered(point)}
