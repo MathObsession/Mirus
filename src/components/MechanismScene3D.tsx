@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -16,10 +17,14 @@ export type SceneGroup = {
   ry: number;
 };
 
+type ScenePoint = { id: number; label: string; group: string; x: number; y: number; z: number };
+
 type Props = {
+  points: ScenePoint[];
   groups: SceneGroup[];
   selectedGroups: string[];
   onToggleGroup: (group: string) => void;
+  onHover: (point: ScenePoint | null) => void;
 };
 
 // One small dot below each label; no clouds or other geometry.
@@ -31,7 +36,22 @@ function cloudColor(base: string, selected: boolean, dimmed: boolean) {
   return `#${color.getHexString()}`;
 }
 
-export default function MechanismScene3D({ groups, selectedGroups, onToggleGroup }: Props) {
+// Seeded per point so every marker is a differently shaped organic pebble
+// (non-uniform scale + rotation) that stays identical between renders.
+function organicShape(id: number): { scale: [number, number, number]; rotation: [number, number, number] } {
+  let state = (id * 2654435761 + 97) >>> 0;
+  const rand = () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  return {
+    scale: [0.75 + rand() * 0.7, 0.62 + rand() * 0.55, 0.75 + rand() * 0.7],
+    rotation: [rand() * Math.PI, rand() * Math.PI, rand() * Math.PI],
+  };
+}
+
+export default function MechanismScene3D({ points, groups, selectedGroups, onToggleGroup, onHover }: Props) {
+  const colorFor = useMemo(() => new Map(groups.map((entry) => [entry.group, entry.color])), [groups]);
   return (
     <Canvas
       camera={{ position: [0, 40, 430], fov: 42, near: 1, far: 1400 }}
@@ -42,13 +62,22 @@ export default function MechanismScene3D({ groups, selectedGroups, onToggleGroup
       <ambientLight intensity={0.95} />
       <directionalLight position={[30, 50, 70]} intensity={1.15} />
       {/* One proper opaque cloud under each label; nothing else in the scene. */}
-      {groups.map((entry) => {
-        const isSelected = selectedGroups.includes(entry.group);
+      {points.map((point) => {
+        const isSelected = selectedGroups.includes(point.group);
         const dimmed = selectedGroups.length > 0 && !isSelected;
+        const shape = organicShape(point.id);
         return (
-          <mesh key={entry.group} position={[entry.x, entry.y - 14, entry.z]}>
-            <sphereGeometry args={[3.2, 24, 24]} />
-            <meshStandardMaterial color={cloudColor(entry.color, isSelected, dimmed)} roughness={0.45} metalness={0} />
+          <mesh
+            key={point.id}
+            position={[point.x, point.y, point.z]}
+            scale={shape.scale}
+            rotation={shape.rotation}
+            onClick={(event) => { event.stopPropagation(); onToggleGroup(point.group); }}
+            onPointerOver={(event) => { event.stopPropagation(); onHover(point); }}
+            onPointerOut={() => onHover(null)}
+          >
+            <sphereGeometry args={[1.9, 20, 20]} />
+            <meshStandardMaterial color={cloudColor(colorFor.get(point.group) ?? "#8b98a9", isSelected, dimmed)} roughness={0.45} metalness={0} />
           </mesh>
         );
       })}
