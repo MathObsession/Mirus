@@ -29,6 +29,9 @@ type Props = {
   onSync: () => void;
   onOpenSandbox: () => void;
   onApplyEdit: () => void;
+  sessionKey: number;
+  resumeKey: number;
+  sketchType: "auto" | "manual";
 };
 
 const GREETINGS = [
@@ -199,16 +202,17 @@ function AgentLine({ text, subtle = false, speed = 55 }: { text: string; subtle?
   );
 }
 
-type Phase = "intro" | "ask" | "editing" | "contacting" | "idea" | "openingSandbox";
+type Phase = "ready" | "intro" | "ask" | "editing" | "contacting" | "idea" | "openingSandbox";
 
 export default function BlueprintCanvas(props: Props) {
   const [tab, setTab] = useState<"overview" | "files" | "diff">("overview");
-  const [phase, setPhase] = useState<Phase>("intro");
+  const [phase, setPhase] = useState<Phase>("ready");
   const [mapReady, setMapReady] = useState(false);
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
+  const [layoutSeed, setLayoutSeed] = useState(() => Math.floor(Math.random() * 1000000000));
   const [nonce, setNonce] = useState(0);
-  const [greeting] = useState(() => pick(GREETINGS));
-  const [preparing] = useState(() => pick(PREPARING));
+  const [greeting, setGreeting] = useState(() => pick(GREETINGS));
+  const [preparing, setPreparing] = useState(() => pick(PREPARING));
   const [askText, setAskText] = useState(() => pick(ASK_GENERATE));
   const [noteText, setNoteText] = useState("");
   const [contactText, setContactText] = useState(() => pick(CONTACTING));
@@ -217,11 +221,55 @@ export default function BlueprintCanvas(props: Props) {
   const [openingText, setOpeningText] = useState(() => pick(OPENING_SANDBOX));
 
   useEffect(() => {
+    if (!props.sessionKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      setPhase("ready");
+      setMapReady(false);
+      setSelectedGroups([]);
+      setLayoutSeed(Math.floor(Math.random() * 1000000000));
+      setGreeting(pick(GREETINGS));
+      setPreparing(pick(PREPARING));
+      setNonce((current) => current + 1);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [props.sessionKey]);
+
+  useEffect(() => {
+    if (!props.resumeKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      setMapReady(true);
+      setSelectedGroups([]);
+      setIdeaIntroText(pick(IDEA_INTRO));
+      setAskSandboxText(pick(ASK_SANDBOX));
+      setNonce((current) => current + 1);
+      setPhase("idea");
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [props.resumeKey]);
+
+  useEffect(() => {
+    if (phase !== "intro") return;
     let cancelled = false;
-    const t1 = window.setTimeout(() => { if (!cancelled) setMapReady(true); }, 1700);
+    const t1 = window.setTimeout(() => {
+      if (cancelled) return;
+      setMapReady(true);
+      if (props.sketchType === "auto") {
+        const groups = [...new Set(mechanismMap.map((point) => point.group))];
+        const shuffled = [...groups].sort(() => Math.random() - 0.5).slice(0, 2);
+        setSelectedGroups(shuffled);
+      }
+    }, 1700);
     const t2 = window.setTimeout(() => { if (!cancelled) setPhase("ask"); }, 3200);
     return () => { cancelled = true; window.clearTimeout(t1); window.clearTimeout(t2); };
-  }, []);
+  }, [phase, props.sketchType]);
+
+  function startSketching() {
+    setLayoutSeed(Math.floor(Math.random() * 1000000000));
+    setGreeting(pick(GREETINGS));
+    setPreparing(pick(PREPARING));
+    setNonce((current) => current + 1);
+    setPhase("intro");
+  }
 
   function toggleGroup(group: string) {
     if (phase === "contacting" || phase === "openingSandbox") return;
@@ -288,8 +336,17 @@ export default function BlueprintCanvas(props: Props) {
   return <section className="canvas" aria-label="Selected app blueprint">
     <div className="plot-panel sketch-map-panel">
       <div className="panel-title">Mechanism field · select fields to build on</div>
-      {mapReady ? (
-        <MechanismMap selectedGroups={selectedGroups} onToggleGroup={toggleGroup} onClearGroups={() => setSelectedGroups([])} disabled={mapDisabled} />
+      {phase === "ready" ? (
+        <div className="chat-start">
+          <div className="chat-bubble">
+            <p>Ready when you are — I’ll lay out the fields for this sketch.</p>
+            <button type="button" className="primary-button" onClick={startSketching}>Start Sketching</button>
+          </div>
+        </div>
+      ) : mapReady ? (
+        <div className="map-appear" key={layoutSeed}>
+          <MechanismMap selectedGroups={selectedGroups} onToggleGroup={toggleGroup} onClearGroups={() => setSelectedGroups([])} disabled={mapDisabled} layoutSeed={layoutSeed} />
+        </div>
       ) : (
         <div className="map-intro">
           <AgentLine key={`greet-${nonce}`} text={greeting} />
@@ -298,14 +355,13 @@ export default function BlueprintCanvas(props: Props) {
       )}
     </div>
 
-    {phase === "ask" && (
+    {phase === "ask" && selectedGroups.length > 0 && (
       <div className="chat-question">
         <AgentLine key={`ask-${nonce}`} text={askText} />
         <div className="chat-actions">
           <button type="button" className="primary-button" disabled={!selectedGroups.length} onClick={() => void handleYesGenerate()}>Yes</button>
           <button type="button" className="outline-button" onClick={() => void handleNoGenerate()}>No</button>
         </div>
-        {!selectedGroups.length && <p className="rail-help">Pick at least one field on the map first.</p>}
       </div>
     )}
 

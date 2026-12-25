@@ -45,19 +45,6 @@ type SketchRecord = {
   createdAt: number;
 };
 
-const AUTO_TOPICS = [
-  "help students find mistakes in algebra steps",
-  "plan weekly meals on a tight budget",
-  "track medication refills for elderly parents",
-  "organize tool borrowing for a neighborhood workshop",
-  "review code changes before merging pull requests",
-  "plan study sessions before final exams",
-  "coordinate volunteer shifts for a food bank",
-  "spot suspicious login attempts on shared accounts",
-  "keep inventory for a small bakery",
-  "practice vocabulary with spaced repetition",
-];
-
 export default function Studio() {
   const [primitiveCount, setPrimitiveCount] = useState(5);
   const [beta, setBeta] = useState(0.62);
@@ -89,6 +76,8 @@ export default function Studio() {
   const [sketchesKey, setSketchesKey] = useState<string | null>(null);
   const [activeSketchId, setActiveSketchId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [sketchSessionKey, setSketchSessionKey] = useState(0);
+  const [sketchResumeKey, setSketchResumeKey] = useState(0);
   const pendingSketchRef = useRef<{ id: string; name: string; type: "auto" | "manual" } | null>(null);
   const [computeMode, setComputeMode] = useState<ComputeMode>("host-pool-7");
   const [quota, setQuota] = useState<WeeklyQuota | null>(null);
@@ -238,6 +227,7 @@ export default function Studio() {
   }
 
   function loadSketch(record: SketchRecord) {
+    setSketchResumeKey((current) => current + 1);
     setSparkOverlay(record.blueprint);
     setSelectedId(record.blueprint.id);
     setReport(record.report);
@@ -266,11 +256,7 @@ export default function Studio() {
     pendingSketchRef.current = { id: record.id, name, type };
     setSketches((current) => [record, ...current]);
     setActiveSketchId(record.id);
-    if (type === "auto") {
-      const topic = AUTO_TOPICS[Math.floor(Math.random() * AUTO_TOPICS.length)];
-      setCustomSpark(topic);
-      await generateAppIdea({ topic, seedTokenIds: [] });
-    }
+    setSketchSessionKey((current) => current + 1);
   }
 
   function chooseBlueprint(id: string) {
@@ -434,7 +420,7 @@ export default function Studio() {
       </aside>
     )}
     <main data-mobile-pane={mobilePane}>
-      <BlueprintCanvas blueprint={blueprint} blueprints={rankedCandidates} beta={beta} files={contextFiles} pendingEdit={pendingEdit} isGenerating={generating} generated={generated} report={report} projectFocus={customSpark} promptText={promptText} isDraftingPrompt={draftingPrompt} isGeneratingReport={generatingIdea} onGenerateReport={() => void generateAppIdea()} onSelectBlueprint={chooseBlueprint} onCombinePins={combinePinnedConcepts} onGenerate={() => setCreateOpen(true)} onCopyPrompt={() => void copyPrompt()} onDraftPrompt={() => void draftPrompt()} onExport={() => void exportZip()} onSync={() => void syncLocal()} onOpenSandbox={() => setSandboxOpen(true)} onApplyEdit={() => { if (pendingEdit) applyEdit(pendingEdit); }} />
+      <BlueprintCanvas blueprint={blueprint} blueprints={rankedCandidates} beta={beta} files={contextFiles} pendingEdit={pendingEdit} isGenerating={generating} generated={generated} report={report} projectFocus={customSpark} promptText={promptText} isDraftingPrompt={draftingPrompt} isGeneratingReport={generatingIdea} onGenerateReport={() => void generateAppIdea()} onSelectBlueprint={chooseBlueprint} onCombinePins={combinePinnedConcepts} sessionKey={sketchSessionKey} resumeKey={sketchResumeKey} sketchType={sketches.find((item) => item.id === activeSketchId)?.type ?? "manual"} onGenerate={() => setCreateOpen(true)} onCopyPrompt={() => void copyPrompt()} onDraftPrompt={() => void draftPrompt()} onExport={() => void exportZip()} onSync={() => void syncLocal()} onOpenSandbox={() => setSandboxOpen(true)} onApplyEdit={() => { if (pendingEdit) applyEdit(pendingEdit); }} />
     </main>
     {rightCollapsed ? (
       <div className="side-collapsed right" aria-label="Controls sidebar collapsed">

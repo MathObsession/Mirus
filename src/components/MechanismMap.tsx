@@ -51,11 +51,21 @@ function scenePosition(point: MechanismMapPoint): [number, number, number] {
   return [(point.x - 50) * 2, (50 - point.y) * 2, (point.z - 50) * 2];
 }
 
-export default function MechanismMap({ selectedGroups, onToggleGroup, onClearGroups, disabled }: { selectedGroups: string[]; onToggleGroup: (group: string) => void; onClearGroups: () => void; disabled?: boolean }) {
+export default function MechanismMap({ selectedGroups, onToggleGroup, onClearGroups, disabled, layoutSeed }: { selectedGroups: string[]; onToggleGroup: (group: string) => void; onClearGroups: () => void; disabled?: boolean; layoutSeed: number }) {
 
   const groups = useMemo(() => {
     const present = [...new Set(mechanismMap.map((point) => point.group))];
     const ordered = [...GROUP_ORDER.filter((group) => present.includes(group)), ...present.filter((group) => !GROUP_ORDER.includes(group)).sort()];
+    let seedState = (layoutSeed >>> 0) || 1;
+    const rand = () => {
+      seedState = (seedState * 1664525 + 1013904223) >>> 0;
+      return seedState / 4294967296;
+    };
+    const angle = rand() * Math.PI * 2;
+    const flipX = rand() < 0.5 ? -1 : 1;
+    const paletteOffset = Math.floor(rand() * GROUP_PALETTE.length);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
     const base = ordered.map((group, index) => {
       const points = mechanismMap.filter((point) => point.group === group);
       const positions = points.map((point) => scenePosition(point));
@@ -71,7 +81,7 @@ export default function MechanismMap({ selectedGroups, onToggleGroup, onClearGro
       return {
         group,
         count: points.length,
-        color: GROUP_PALETTE[index % GROUP_PALETTE.length],
+        color: GROUP_PALETTE[(index + paletteOffset) % GROUP_PALETTE.length],
         shortLabel: GROUP_SHORT_LABELS[group] ?? group,
         x,
         y,
@@ -85,7 +95,13 @@ export default function MechanismMap({ selectedGroups, onToggleGroup, onClearGro
     });
     // Spread anchors far apart: expand from the center, then relax overlaps
     // to a minimum separation while springing back toward the original layout.
-    const anchors = base.map((entry) => ({ x: entry.x * 2.4, y: entry.y * 2.2, ox: entry.x * 2.4, oy: entry.y * 2.2 }));
+    const anchors = base.map((entry) => {
+      const rx = entry.x * 2.4 * flipX;
+      const ry = entry.y * 2.2;
+      const x = rx * cos - ry * sin;
+      const y = rx * sin + ry * cos;
+      return { x, y, ox: x, oy: y };
+    });
     for (let iter = 0; iter < 240; iter += 1) {
       for (let i = 0; i < anchors.length; i += 1) {
         for (let j = i + 1; j < anchors.length; j += 1) {
@@ -115,7 +131,7 @@ export default function MechanismMap({ selectedGroups, onToggleGroup, onClearGro
       }
     }
     return base.map((entry, index) => ({ ...entry, x: anchors[index].x, y: anchors[index].y, z: entry.z * 1.5 }));
-  }, []);
+  }, [layoutSeed]);
 
   // Every idea in a field, positioned around that field's anchor: within-field
   // X/Y compressed so clusters stay tight under their label, Z kept wide so
