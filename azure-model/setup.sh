@@ -54,6 +54,26 @@ ollama pull qwen2.5:0.5b-instruct || true
 
 sudo apt-get install -y -qq bubblewrap >/dev/null
 
+if [ ! -d /opt/opencode-sandbox-template/packages ]; then
+  sudo mkdir -p /opt/opencode-sandbox-template
+  curl -fsSL -o /tmp/opencode-template.tar.gz https://huggingface.co/MathObsession/coral-bloom-1/resolve/main/azure-vm/opencode-template.tar.gz
+  sudo tar xzf /tmp/opencode-template.tar.gz -C /opt/opencode-sandbox-template
+fi
+# The 259MB binary is not shipped in the tarball (it is gitignored in the
+# template repo too); reuse the release binary installed above, or fetch it.
+if [ ! -x /opt/opencode-sandbox-template/bin/opencode ]; then
+  sudo mkdir -p /opt/opencode-sandbox-template/bin
+  if [ -x /usr/local/bin/opencode ]; then
+    sudo cp /usr/local/bin/opencode /opt/opencode-sandbox-template/bin/opencode
+  else
+    curl -fsSL -o /tmp/opencode.tgz https://github.com/anomalyco/opencode/releases/latest/download/opencode-linux-x64.tar.gz
+    sudo tar xzf /tmp/opencode.tgz -C /opt/opencode-sandbox-template/bin
+  fi
+  sudo chmod +x /opt/opencode-sandbox-template/bin/opencode
+fi
+# Language runtimes the sandbox agent and preview checks rely on.
+command -v cargo >/dev/null || sudo apt-get install -y -qq cargo >/dev/null || true
+
 sudo cp mirus-model.service /etc/systemd/system/mirus-model.service
 sudo cp mirus-ngrok.service /etc/systemd/system/mirus-ngrok.service
 sudo systemctl daemon-reload

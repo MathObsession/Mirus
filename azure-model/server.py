@@ -87,6 +87,7 @@ LOCK = threading.Lock()
 app = FastAPI(title="Mirus coherence model", version="1.0")
 
 SANDBOX_ROOT = Path(os.environ.get("MIRUS_SANDBOX_ROOT", Path.home() / "mirus-sessions"))
+OPENCODE_TEMPLATE_DIR = Path(os.environ.get("OPENCODE_TEMPLATE_DIR", "/opt/opencode-sandbox-template"))
 ROUTER_API_KEY = os.environ.get("MIRUS_ROUTER_API_KEY", "")
 SANDBOX_CONCURRENCY = max(1, int(os.environ.get("MIRUS_SANDBOX_CONCURRENCY", "10")))
 SANDBOX_TIMEOUT_SECONDS = int(os.environ.get("MIRUS_SANDBOX_TIMEOUT_SECONDS", "540"))
@@ -222,7 +223,7 @@ class SandboxRunRequest(BaseModel):
 
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{4,32}$")
-_SKIP_DIRS = {".git", "node_modules", ".opencode", ".cache", "__pycache__", ".next"}
+_SKIP_DIRS = {".git", "node_modules", ".opencode", ".opencode-sandbox", ".cache", "__pycache__", ".next"}
 _ACTION_PROMPTS = {
     "start": "Verify this project starts correctly and fix any startup errors with minimal changes. Keep the existing structure and stack.",
     "build": "Build or type-check this project and fix any build errors with minimal changes. Keep the existing structure and stack.",
@@ -326,7 +327,7 @@ def sandbox_status():
     return {"running": _sandbox_running, "waiting": _sandbox_waiting,
             "maxConcurrent": SANDBOX_CONCURRENCY,
             "opencode": Path(binary).exists() or shutil.which(binary) is not None,
-            "routerConfigured": bool(ROUTER_API_KEY)}
+            "routerConfigured": bool(ROUTER_API_KEY), "template": OPENCODE_TEMPLATE_DIR.is_dir()}
 
 
 @app.post("/sandbox/run", dependencies=[Depends(check_key)])
@@ -350,6 +351,9 @@ async def sandbox_run(req: SandboxRunRequest):
     _sandbox_running += 1
     try:
         _write_workspace(workspace, req.files)
+        template_binary = _setup_sandbox_template(workspace)
+        if template_binary:
+            binary = template_binary
         file_list = ", ".join(f.path for f in req.files[:20]) or "(empty project)"
         base_prompt = req.prompt.strip() if req.prompt and req.prompt.strip() else _ACTION_PROMPTS[req.action]
         prompt = (f"{base_prompt} Project files: {file_list}. "
@@ -513,9 +517,38 @@ async def draft_generate(request: Request):
     return Response(content=data, status_code=status, media_type="application/json")
 
 
+def _setup_sandbox_template(workspace):
+    """Clone the stripped OpenCode template into this session's workspace.
+
+    The template cache lives at OPENCODE_TEMPLATE_DIR on the VM; each session
+    gets its own copy under .opencode-sandbox (the 259MB binary itself stays in
+    the cache and is bind-mounted read-only instead of copied).
+    """
+    template = OPENCODE_TEMPLATE_DIR
+    if not template.is_dir():
+        return None
+    dest = workspace / ".opencode-sandbox"
+    if not dest.exists():
+        bin_dir = str(template / "bin")
+
+        def _ignore(dirpath, names):
+            ignored = {n for n in names if n in (".git", "node_modules")}
+            if dirpath == bin_dir:
+                ignored.add("opencode")
+            return ignored
+
+        shutil.copytree(template, dest, ignore=_ignore)
+    config_src = dest / "config" / "opencode.json"
+    config_dst = workspace / "opencode.json"
+    if config_src.is_file() and not config_dst.exists():
+        shutil.copy2(config_src, config_dst)
+    binary = template / "bin" / "opencode"
+    return str(binary) if binary.exists() else None
+
+
 def _sandbox_cmd(binary, workspace, env, args):
-    """Run a command inside bubblewrap when available (binary must live under /usr)."""
-    if shutil.which("bwrap") and binary.startswith("/usr/"):
+    """Run a command inside bubblewrap when available (binary under /usr or the template cache)."""
+    if shutil.which("bwrap") and (binary.startswith("/usr/") or binary.startswith(str(OPENCODE_TEMPLATE_DIR))):
         cmd = [
             "bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/lib", "/lib",
             "--ro-bind", "/lib64", "/lib64", "--ro-bind", "/etc", "/etc",
@@ -530,6 +563,8 @@ def _sandbox_cmd(binary, workspace, env, args):
             cmd += ["--setenv", "MIRUS_ROUTER_API_KEY", env["MIRUS_ROUTER_API_KEY"]]
         if env.get("TERM"):
             cmd += ["--setenv", "TERM", env["TERM"]]
+        if binary.startswith(str(OPENCODE_TEMPLATE_DIR)):
+            cmd += ["--ro-bind", str(OPENCODE_TEMPLATE_DIR), str(OPENCODE_TEMPLATE_DIR)]
         return cmd + [binary, *args]
     return [binary, *args]
 
@@ -555,6 +590,9 @@ async def sandbox_terminal(websocket: WebSocket, session_id: str):
         return
     workspace = SANDBOX_ROOT / session_id
     workspace.mkdir(parents=True, exist_ok=True)
+    template_binary = _setup_sandbox_template(workspace)
+    if template_binary:
+        binary = template_binary
     await websocket.accept()
     master_fd, slave_fd = pty.openpty()
     env = {**os.environ, "HOME": str(workspace), "TERM": "xterm-256color", "OPENCODE_DISABLE_AUTOUPDATE": "1"}
