@@ -96,5 +96,5 @@ export async function POST(request: NextRequest) {
     })),
   };
 
-  return NextResponse.json(sanitizeProductValue({ blueprint, report, scorer: source }), { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(sanitizeProductValue({ blueprint, report, scorer: source, seedId: (passingLocal ?? localSelected).id }), { headers: { "Cache-Control": "no-store" } });
 }

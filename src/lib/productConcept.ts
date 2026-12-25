@@ -7,9 +7,9 @@ function fallbackTitle(spark: string, blueprint: Blueprint) {
   if (/appointment|doctor visit|clinic visit/.test(text)) return "Appointment Organizer";
   if (/medication|medicine|refill|pill reminder/.test(text)) return "Medication Reminder";
   if (/health|medical|wellness|symptom/.test(text)) return "Personal Health Planner";
-  if (/algebra/.test(text)) return "Algebra Practice App";
-  if (/geometry/.test(text)) return "Geometry Study App";
-  if (/math|mathematics|homework|calculus|equation|formula/.test(text)) return "Math Study Planner";
+  if (/algebra/.test(text)) return blueprint.productDomain === "mathematics" ? blueprint.title : "Algebra Practice App";
+  if (/geometry/.test(text)) return blueprint.productDomain === "mathematics" ? blueprint.title : "Geometry Study App";
+  if (/math|mathematics|homework|calculus|equation|formula/.test(text)) return blueprint.productDomain === "mathematics" ? blueprint.title : "Math Study Planner";
   if (/budget|expense|spending|saving money/.test(text)) return "Budget Planner";
   if (/travel|trip|vacation/.test(text)) return "Trip Planner";
   if (/meal|recipe|food|grocery/.test(text)) return "Meal Planning App";

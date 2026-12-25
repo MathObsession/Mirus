@@ -183,14 +183,15 @@ export default function Studio() {
         body: JSON.stringify({ topic, primitiveCount, beta, avoidIds: recentIdeaIds, ...(override?.seedTokenIds?.length ? { seedTokenIds: override.seedTokenIds } : {}) }),
         cache: "no-store",
       });
-      const data = await response.json() as { blueprint?: Blueprint; report?: ResearchReport; error?: string; message?: string };
+      const data = await response.json() as { blueprint?: Blueprint; report?: ResearchReport; error?: string; message?: string; seedId?: string };
       if (!response.ok || !data.blueprint || !data.report) throw new Error(data.message ?? data.error ?? `App idea generation returned ${response.status}`);
       resetProject();
       setSparkOverlay(data.blueprint);
       setSelectedId(data.blueprint.id);
       setReport(data.report);
       setPairedSparkText(topic);
-      setRecentIdeaIds((current) => [...current.filter((id) => id !== data.blueprint!.id), data.blueprint!.id].slice(-200));
+      const recentIds = [data.blueprint!.id, ...(data.seedId ? [data.seedId] : [])];
+      setRecentIdeaIds((current) => [...current.filter((id) => !recentIds.includes(id)), ...recentIds].slice(-200));
       setMobilePane("report");
       notify(`APP IDEA READY · ${data.blueprint.title.toUpperCase()}`);
       void refreshStatus();

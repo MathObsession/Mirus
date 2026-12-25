@@ -70,14 +70,21 @@ export function rankLocalBlueprints(options: {
       : sameSize.filter((blueprint) => blueprint.productDomain === "developer-tools").length
         ? sameSize.filter((blueprint) => blueprint.productDomain === "developer-tools")
         : sameSize;
-  const ranked = pool.map((blueprint) => {
+  const scorePool = (candidates: Blueprint[]) => candidates.map((blueprint) => {
     const topicMatch = overlapScore(words, blueprint);
     const combinedScore = (1 - beta) * blueprint.viabilityScore + beta * blueprint.blindSpotScore;
     return { blueprint, topicMatch, combinedScore };
   }).sort((left, right) => right.topicMatch - left.topicMatch || right.combinedScore - left.combinedScore || left.blueprint.id.localeCompare(right.blueprint.id));
+  const ranked = scorePool(pool);
 
   const fresh = ranked.filter(({ blueprint }) => !avoided.has(blueprint.id));
-  return fresh.length ? fresh : ranked;
+  if (fresh.length) return fresh;
+  // Widen instead of repeating: same size any domain, then any size — always
+  // excluding recently shown ids so repeated generation keeps moving.
+  const widenedSameCount = scorePool(sameSize.filter((blueprint) => !avoided.has(blueprint.id)));
+  if (widenedSameCount.length) return widenedSameCount;
+  const widenedAnyCount = scorePool(mockBlueprints.filter((blueprint) => !avoided.has(blueprint.id)));
+  return widenedAnyCount.length ? widenedAnyCount : ranked;
 }
 
 export function selectLocalBlueprint(options: Parameters<typeof rankLocalBlueprints>[0]): Blueprint {
