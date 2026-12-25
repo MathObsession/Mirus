@@ -14,7 +14,7 @@ type ConversationTurn = { role: "assistant" | "user"; content: string };
 
 export async function getOllamaStatus() {
   try {
-    const response = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(1200), cache: "no-store" });
+    const response = await fetch(`${baseUrl}/api/tags`, { headers: process.env.AZURE_MODEL_API_KEY ? { "x-api-key": process.env.AZURE_MODEL_API_KEY } : undefined, signal: AbortSignal.timeout(10_000), cache: "no-store" });
     if (!response.ok) return { ollamaAvailable: false, ollamaChatModel, ollamaCodeModel, ollamaCodeAvailable: false };
     const data = await response.json() as { models?: Array<{ name?: string; model?: string }> };
     const hasModel = (name: string) => (data.models ?? []).some((item) => item.name === name || item.model === name);
@@ -31,7 +31,7 @@ export async function draftProductIdea(topic: string, blueprint: Blueprint, avoi
   const productBenefit = describeBlueprintBenefit(blueprint);
   const response = await fetch(`${baseUrl}/api/generate`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(process.env.AZURE_MODEL_API_KEY ? { "x-api-key": process.env.AZURE_MODEL_API_KEY } : {}) },
     body: JSON.stringify({
       model: ollamaChatModel,
       stream: false,
@@ -68,7 +68,7 @@ export async function generateProjectWithOllama(blueprint: Blueprint, files: Pro
   const projectContext = files.slice(0, 10).map((file) => ({ path: file.path, content: file.content.slice(0, 1600) }));
   const response = await fetch(`${baseUrl}/api/generate`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(process.env.AZURE_MODEL_API_KEY ? { "x-api-key": process.env.AZURE_MODEL_API_KEY } : {}) },
     body: JSON.stringify({
       model: ollamaCodeModel,
       stream: false,
@@ -123,7 +123,7 @@ export async function chatWithOllama(
   });
   const response = await fetch(`${baseUrl}/api/generate`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(process.env.AZURE_MODEL_API_KEY ? { "x-api-key": process.env.AZURE_MODEL_API_KEY } : {}) },
     body: JSON.stringify({
       model: ollamaChatModel,
       stream: false,

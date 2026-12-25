@@ -11,6 +11,7 @@ checkpoint's max_seq_len.
 """
 import asyncio
 import hmac
+import http.client
 import json
 import math
 import os
@@ -23,7 +24,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 SPECIAL = 273
@@ -477,3 +478,28 @@ async def preview_run(req: PreviewRunRequest):
     if not ran:
         logs.append("No runnable entry detected (looked for index.html, Python, Node, Rust files); showing file preview only.")
     return {"ok": ok, "logs": logs[-60:], "previewHtml": preview_html}
+
+
+def _proxy_ollama(method, path, body_bytes):
+    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=180)
+    try:
+        conn.request(method, f"/api/{path}", body=body_bytes, headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        return resp.status, resp.read()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"draft model unreachable: {exc}")
+    finally:
+        conn.close()
+
+
+@app.get("/draft/api/tags", dependencies=[Depends(check_key)])
+def draft_tags():
+    status, data = _proxy_ollama("GET", "tags", None)
+    return Response(content=data, status_code=status, media_type="application/json")
+
+
+@app.post("/draft/api/generate", dependencies=[Depends(check_key)])
+async def draft_generate(request: Request):
+    body = await request.body()
+    status, data = await asyncio.to_thread(_proxy_ollama, "POST", "generate", body)
+    return Response(content=data, status_code=status, media_type="application/json")

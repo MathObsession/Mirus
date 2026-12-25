@@ -47,6 +47,11 @@ if ! command -v node >/dev/null; then
   sudo tar xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
 fi
 
+if ! command -v ollama >/dev/null; then
+  curl -fsSL https://ollama.com/install.sh | sh
+fi
+ollama pull qwen2.5:0.5b-instruct || true
+
 sudo cp mirus-model.service /etc/systemd/system/mirus-model.service
 sudo cp mirus-ngrok.service /etc/systemd/system/mirus-ngrok.service
 sudo systemctl daemon-reload

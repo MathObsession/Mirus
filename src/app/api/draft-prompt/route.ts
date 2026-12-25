@@ -3,6 +3,8 @@ import { buildEngineeringPrompt } from "@/lib/promptTemplate";
 import { blueprintContext, gatewayRequest } from "@/lib/gateway";
 import { isBlueprint, validatePostRequest } from "@/lib/requestSecurity";
 import { sanitizeProductValue } from "@/lib/productLanguage";
+import { draftProductIdea } from "@/lib/localOllama";
+import { applyProductDirection } from "@/lib/productConcept";
 
 export async function POST(request: NextRequest) {
   const securityError = validatePostRequest(request);
@@ -18,6 +20,13 @@ export async function POST(request: NextRequest) {
     if (typeof value.prompt !== "string" || !headings.every((heading) => { const index = value.prompt!.indexOf(heading, cursor + 1); if (index < 0) return false; cursor = index; return true; })) throw new Error("Invalid brief format");
     return NextResponse.json(sanitizeProductValue({ prompt: value.prompt.slice(0, 16000), source: "gateway" }), { headers: { "Cache-Control": "no-store" } });
   } catch {
+    try {
+      const draft = await draftProductIdea(customSpark || blueprint.title, blueprint);
+      if (draft) {
+        const drafted = applyProductDirection(blueprint, customSpark, draft);
+        return NextResponse.json(sanitizeProductValue({ prompt: buildEngineeringPrompt(drafted, customSpark), source: "azure-draft-model" }), { headers: { "Cache-Control": "no-store" } });
+      }
+    } catch { /* fall through to the local template */ }
     return NextResponse.json({ prompt: buildEngineeringPrompt(blueprint, customSpark), source: "local-template" }, { headers: { "Cache-Control": "no-store" } });
   }
 }

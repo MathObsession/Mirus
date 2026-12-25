@@ -29,6 +29,7 @@ const offlineHealth: HealthStatus = {
   ollamaCodeAvailable: false,
   hostProviderCount: 0,
   azureSandboxConfigured: false,
+  draftModelAvailable: false,
   remoteAvailable: false,
   remoteLowUsage: false,
 };

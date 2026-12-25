@@ -62,6 +62,7 @@ export type HealthStatus = {
   ollamaCodeAvailable: boolean;
   hostProviderCount: number;
   azureSandboxConfigured: boolean;
+  draftModelAvailable: boolean;
   remoteAvailable: boolean;
   remoteLowUsage: boolean;
 };
