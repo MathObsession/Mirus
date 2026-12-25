@@ -53,6 +53,7 @@ function scenePosition(point: MechanismMapPoint): [number, number, number] {
 
 export default function MechanismMap({ onCombinePins, disabled }: { onCombinePins: (pins: MechanismPin[]) => void; disabled?: boolean }) {
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
+  const [hovered, setHovered] = useState<{ label: string; group: string } | null>(null);
 
   const groups = useMemo(() => {
     const present = [...new Set(mechanismMap.map((point) => point.group))];
@@ -77,6 +78,9 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
         x,
         y,
         z,
+        ox: x,
+        oy: y,
+        oz: z,
         rx: (Math.max(...xs) - Math.min(...xs)) / 2 + 10,
         ry: (Math.max(...ys) - Math.min(...ys)) / 2 + 10,
       };
@@ -115,6 +119,26 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
     return base.map((entry, index) => ({ ...entry, x: anchors[index].x, y: anchors[index].y, z: entry.z * 1.5 }));
   }, []);
 
+  // Every idea in a field, positioned around that field's anchor: within-field
+  // X/Y compressed so clusters stay tight under their label, Z kept wide so
+  // orbiting reveals real depth between dots.
+  const scatterPoints = useMemo(() => {
+    const byGroup = new Map(groups.map((entry) => [entry.group, entry]));
+    return mechanismMap.flatMap((point) => {
+      const anchor = byGroup.get(point.group);
+      if (!anchor) return [];
+      const [ox, oy, oz] = scenePosition(point);
+      return [{
+        id: point.id,
+        label: point.label,
+        group: point.group,
+        x: anchor.x + (ox - anchor.ox) * 0.5,
+        y: anchor.y - 18 + (oy - anchor.oy) * 0.5,
+        z: anchor.z + (oz - anchor.oz) * 0.9,
+      }];
+    });
+  }, [groups]);
+
   function toggleGroup(group: string) {
     setSelectedGroups((current) => (current.includes(group) ? current.filter((item) => item !== group) : [...current, group]));
   }
@@ -138,16 +162,18 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
           <button type="button" className="primary-button" disabled={!selectedGroups.length || disabled} onClick={generate}><MdShuffle size={14} /> Generate from selected</button>
         </span>
       </div>
-      <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#0e1630", border: "1px solid #263257", overflow: "hidden" }}>
-        <MechanismScene3D groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} />
+      <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#0b0b0d", border: "1px solid #26262e", overflow: "hidden" }}>
+        <MechanismScene3D points={scatterPoints} groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} onHover={setHovered} />
       </div>
       <div style={{ marginTop: 6, color: "var(--deep-slate, #44546a)", fontSize: 12 }}>
         Drag to orbit · scroll to zoom
       </div>
       <div aria-live="polite" style={{ minHeight: 34, marginTop: 2, color: "var(--deep-slate, #44546a)", fontSize: 12, lineHeight: 1.5 }}>
-        {selectedGroups.length
-          ? `Selected: ${selectedGroups.join(" · ")}. Generate randomly picks 1 idea from each.`
-          : "Click a labeled field to select it. Generate randomly picks one idea from each selected field."}
+        {hovered
+          ? `${hovered.label} · ${hovered.group}`
+          : selectedGroups.length
+            ? `Selected: ${selectedGroups.join(" · ")}. Generate randomly picks 1 idea from each.`
+            : "Click a labeled field — or any dot in it — to select it. Generate randomly picks one idea from each selected field."}
       </div>
       {!!selectedGroups.length && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
