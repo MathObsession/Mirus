@@ -14,19 +14,23 @@
   },
   "dependencies": {
     "@insforge/instabox-sdk": "0.11.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "geist": "1.10.0",
     "jszip": "3.10.2",
     "next": "16.5.3",
     "next-auth": "5.0.0-beta.32",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-icons": "5.7.0"
+    "react-icons": "5.7.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.188.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "^4.3.5",

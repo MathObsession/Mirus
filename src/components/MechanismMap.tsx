@@ -2,9 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { MdClose, MdShuffle } from "react-icons/md";
+import dynamic from "next/dynamic";
 import { mechanismMap, type MechanismMapPoint } from "@/data/mechanismMap";
 
 export type MechanismPin = { id: number; label: string };
+
+const MechanismScene3D = dynamic(() => import("./MechanismScene3D"), {
+  ssr: false,
+  loading: () => (
+    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--deep-slate, #44546a)", fontSize: 12 }}>
+      Loading 3D map…
+    </div>
+  ),
+});
 
 const GROUP_ORDER = [
   "Cybersecurity & Privacy",
@@ -50,32 +60,13 @@ function py(point: MechanismMapPoint) {
   return PAD + (point.y / 100) * (H - 2 * PAD);
 }
 
+function scenePosition(point: MechanismMapPoint): [number, number, number] {
+  return [(point.x - 50) * 2, (50 - point.y) * 2, (point.z - 50) * 2];
+}
+
 export default function MechanismMap({ onCombinePins, disabled }: { onCombinePins: (pins: MechanismPin[]) => void; disabled?: boolean }) {
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
   const [hovered, setHovered] = useState<MechanismMapPoint | null>(null);
-
-  const groups = useMemo(() => {
-    const present = [...new Set(mechanismMap.map((point) => point.group))];
-    const ordered = [...GROUP_ORDER.filter((group) => present.includes(group)), ...present.filter((group) => !GROUP_ORDER.includes(group)).sort()];
-    return ordered.map((group, index) => {
-      const points = mechanismMap.filter((point) => point.group === group);
-      const xs = points.map((point) => px(point));
-      const ys = points.map((point) => py(point));
-      return {
-        group,
-        count: points.length,
-        color: GROUP_PALETTE[index % GROUP_PALETTE.length],
-        x: points.reduce((sum, point) => sum + px(point), 0) / points.length,
-        y: points.reduce((sum, point) => sum + py(point), 0) / points.length,
-        minX: Math.min(...xs),
-        maxX: Math.max(...xs),
-        minY: Math.min(...ys),
-        maxY: Math.max(...ys),
-      };
-    });
-  }, []);
-
-  const colorFor = useMemo(() => new Map(groups.map((entry) => [entry.group, entry.color])), [groups]);
 
   // Keep one representative dot per grid cell (closest to the cell center) so
   // the map shows fewer, larger, evenly spaced markers instead of dense clutter.
@@ -98,6 +89,35 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
     }
     return [...cells.values()];
   }, []);
+
+  const groups = useMemo(() => {
+    const present = [...new Set(mechanismMap.map((point) => point.group))];
+    const ordered = [...GROUP_ORDER.filter((group) => present.includes(group)), ...present.filter((group) => !GROUP_ORDER.includes(group)).sort()];
+    return ordered.map((group, index) => {
+      const allPoints = mechanismMap.filter((point) => point.group === group);
+      const visible = displayedPoints.filter((point) => point.group === group);
+      const basis = visible.length ? visible : allPoints;
+      const positions = basis.map((point) => scenePosition(point));
+      const centroid = positions.reduce(
+        (acc, pos) => [acc[0] + pos[0], acc[1] + pos[1], acc[2] + pos[2]] as [number, number, number],
+        [0, 0, 0] as [number, number, number],
+      );
+      const x = centroid[0] / positions.length;
+      const y = centroid[1] / positions.length;
+      const z = centroid[2] / positions.length;
+      const radius = Math.max(...positions.map((pos) => Math.hypot(pos[0] - x, pos[1] - y, pos[2] - z))) + 6;
+      return {
+        group,
+        count: allPoints.length,
+        color: GROUP_PALETTE[index % GROUP_PALETTE.length],
+        shortLabel: GROUP_SHORT_LABELS[group] ?? group,
+        x,
+        y,
+        z,
+        radius,
+      };
+    });
+  }, [displayedPoints]);
 
   function toggleGroup(group: string) {
     setSelectedGroups((current) => (current.includes(group) ? current.filter((item) => item !== group) : [...current, group]));
@@ -122,62 +142,13 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
           <button type="button" className="primary-button" disabled={!selectedGroups.length || disabled} onClick={generate}><MdShuffle size={14} /> Generate from selected</button>
         </span>
       </div>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label="Mechanism map grouped by field. Click a labeled field to select ideas from it."
-        style={{ display: "block", width: "100%", height: "auto", borderRadius: 14, background: "#fbf8f1", border: "1px solid #e7dfcf" }}
-      >
-        {groups.filter((entry) => selectedGroups.includes(entry.group)).map((entry) => (
-          <ellipse
-            key={entry.group}
-            cx={(entry.minX + entry.maxX) / 2}
-            cy={(entry.minY + entry.maxY) / 2}
-            rx={(entry.maxX - entry.minX) / 2 + 12}
-            ry={(entry.maxY - entry.minY) / 2 + 12}
-            fill="none"
-            stroke={entry.color}
-            strokeWidth={1.2}
-            strokeDasharray="4 3"
-            opacity={0.85}
-          />
-        ))}
-        {displayedPoints.map((point) => {
-          const dimmed = selectedGroups.length > 0 && !selectedGroups.includes(point.group);
-          return (
-            <circle
-              key={point.id}
-              cx={px(point)}
-              cy={py(point)}
-              r={3.4}
-              fill={colorFor.get(point.group) ?? "#8b98a9"}
-              fillOpacity={dimmed ? 0.22 : 0.85}
-              onMouseEnter={() => setHovered(point)}
-              onMouseLeave={() => setHovered(null)}
-            >
-              <title>{`${point.label} · ${point.group}`}</title>
-            </circle>
-          );
-        })}
-        {groups.map((entry) => (
-          <text
-            key={entry.group}
-            x={Math.max(36, Math.min(W - 36, entry.x))}
-            y={Math.max(14, Math.min(H - 10, entry.y - 10))}
-            textAnchor="middle"
-            fontSize={9.5}
-            fontWeight={selectedGroups.includes(entry.group) ? 700 : 600}
-            letterSpacing="0.03em"
-            fill={selectedGroups.includes(entry.group) ? "#14181d" : "#4a5869"}
-            style={{ cursor: "pointer" }}
-            onClick={() => toggleGroup(entry.group)}
-          >
-            <title>{entry.group}</title>
-            {GROUP_SHORT_LABELS[entry.group] ?? entry.group}
-          </text>
-        ))}
-      </svg>
-      <div aria-live="polite" style={{ minHeight: 34, marginTop: 6, color: "var(--deep-slate, #44546a)", fontSize: 12, lineHeight: 1.5 }}>
+      <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#fbf8f1", border: "1px solid #e7dfcf", overflow: "hidden" }}>
+        <MechanismScene3D points={displayedPoints} groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} onHover={setHovered} />
+      </div>
+      <div style={{ marginTop: 6, color: "var(--deep-slate, #44546a)", fontSize: 12 }}>
+        Drag to orbit · scroll to zoom
+      </div>
+      <div aria-live="polite" style={{ minHeight: 34, marginTop: 2, color: "var(--deep-slate, #44546a)", fontSize: 12, lineHeight: 1.5 }}>
         {hovered
           ? `${hovered.label} · ${hovered.group}`
           : selectedGroups.length
