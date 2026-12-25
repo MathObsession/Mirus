@@ -30,7 +30,6 @@ function scenePosition(point: MechanismMapPoint): [number, number, number] {
 
 export default function MechanismScene3D({ points, groups, selectedGroups, onToggleGroup, onHover }: Props) {
   const colorFor = useMemo(() => new Map(groups.map((entry) => [entry.group, entry.color])), [groups]);
-  const selected = groups.filter((entry) => selectedGroups.includes(entry.group));
 
   return (
     <Canvas
@@ -41,12 +40,7 @@ export default function MechanismScene3D({ points, groups, selectedGroups, onTog
     >
       <ambientLight intensity={1.15} />
       <directionalLight position={[40, 60, 80]} intensity={1.1} />
-      {selected.map((entry) => (
-        <mesh key={entry.group} position={[entry.x, entry.y, entry.z]}>
-          <sphereGeometry args={[entry.radius, 24, 16]} />
-          <meshBasicMaterial color={entry.color} transparent opacity={0.07} depthWrite={false} />
-        </mesh>
-      ))}
+      {/* Selected fields read through their brighter clouds; no extra volume mesh. */}
       {points.map((point) => {
         const dimmed = selectedGroups.length > 0 && !selectedGroups.includes(point.group);
         return (
@@ -56,8 +50,8 @@ export default function MechanismScene3D({ points, groups, selectedGroups, onTog
             onPointerOver={(event) => { event.stopPropagation(); onHover(point); }}
             onPointerOut={() => onHover(null)}
           >
-            <sphereGeometry args={[2.2, 20, 20]} />
-            <meshStandardMaterial color={dimmed ? "#ddd6c6" : colorFor.get(point.group) ?? "#8b98a9"} roughness={0.35} metalness={0} />
+            <sphereGeometry args={[9, 24, 24]} />
+            <meshBasicMaterial color={dimmed ? "#ddd6c6" : colorFor.get(point.group) ?? "#8b98a9"} transparent opacity={dimmed ? 0.1 : 0.38} depthWrite={false} />
           </mesh>
         );
       })}
