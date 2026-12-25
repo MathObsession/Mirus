@@ -106,7 +106,7 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
           <button type="button" className="primary-button" disabled={!selectedGroups.length || disabled} onClick={generate}><MdShuffle size={14} /> Generate from selected</button>
         </span>
       </div>
-      <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#fbf8f1", border: "1px solid #e7dfcf", overflow: "hidden" }}>
+      <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#0e1630", border: "1px solid #263257", overflow: "hidden" }}>
         <MechanismScene3D groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} />
       </div>
       <div style={{ marginTop: 6, color: "var(--deep-slate, #44546a)", fontSize: 12 }}>

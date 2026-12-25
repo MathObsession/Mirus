@@ -49,7 +49,7 @@ function cloudPuffs(groupIndex: number, width: number) {
 
 function cloudColor(base: string, selected: boolean, dimmed: boolean) {
   const color = new THREE.Color(base);
-  if (dimmed) color.lerp(new THREE.Color("#e9e4d8"), 0.8);
+  if (dimmed) color.lerp(new THREE.Color("#232c47"), 0.75);
   else color.lerp(new THREE.Color("#ffffff"), selected ? 0.35 : 0.55);
   return `#${color.getHexString()}`;
 }
@@ -57,7 +57,7 @@ function cloudColor(base: string, selected: boolean, dimmed: boolean) {
 export default function MechanismScene3D({ groups, selectedGroups, onToggleGroup }: Props) {
   return (
     <Canvas
-      camera={{ position: [0, 40, 290], fov: 42, near: 1, far: 900 }}
+      camera={{ position: [0, 40, 340], fov: 42, near: 1, far: 1100 }}
       dpr={[1, 2]}
       gl={{ antialias: true, alpha: true }}
       style={{ position: "absolute", inset: 0 }}
@@ -68,9 +68,9 @@ export default function MechanismScene3D({ groups, selectedGroups, onToggleGroup
       {groups.map((entry, index) => {
         const isSelected = selectedGroups.includes(entry.group);
         const dimmed = selectedGroups.length > 0 && !isSelected;
-        const width = Math.max(22, Math.min(64, entry.rx * 1.15));
+        const width = Math.max(18, Math.min(44, entry.rx * 0.85));
         return (
-          <group key={entry.group} position={[entry.x, entry.y - 6, entry.z]}>
+          <group key={entry.group} position={[entry.x * 1.5, entry.y * 1.5 - 6, entry.z * 1.3]}>
             {cloudPuffs(index, width).map((puff, puffIndex) => (
               <mesh key={puffIndex} position={puff.offset}>
                 <sphereGeometry args={[puff.r, 20, 20]} />
@@ -83,7 +83,7 @@ export default function MechanismScene3D({ groups, selectedGroups, onToggleGroup
       {groups.map((entry) => (
         <Html
           key={entry.group}
-          position={[entry.x, entry.y + 26, entry.z]}
+          position={[entry.x * 1.5 - entry.rx * 0.3, entry.y * 1.5 + entry.ry * 0.55 + 12, entry.z * 1.3]}
           center
           distanceFactor={220}
           zIndexRange={[20, 0]}
@@ -101,8 +101,8 @@ export default function MechanismScene3D({ groups, selectedGroups, onToggleGroup
               fontSize: selectedGroups.includes(entry.group) ? 15 : 14,
               fontWeight: selectedGroups.includes(entry.group) ? 700 : 600,
               letterSpacing: "0.03em",
-              color: selectedGroups.includes(entry.group) ? "#14181d" : "#4a5869",
-              textShadow: "0 1px 6px #fbf8f1, 0 0 2px #fbf8f1",
+              color: selectedGroups.includes(entry.group) ? "#ffffff" : "#b9c6de",
+              textShadow: "0 1px 6px rgba(8,12,28,0.9), 0 0 2px rgba(8,12,28,0.9)",
               whiteSpace: "nowrap",
             }}
           >
@@ -110,7 +110,7 @@ export default function MechanismScene3D({ groups, selectedGroups, onToggleGroup
           </button>
         </Html>
       ))}
-      <OrbitControls makeDefault enablePan={false} enableDamping dampingFactor={0.08} rotateSpeed={0.6} minDistance={140} maxDistance={420} />
+      <OrbitControls makeDefault enablePan={false} enableDamping dampingFactor={0.08} rotateSpeed={0.6} minDistance={140} maxDistance={520} />
     </Canvas>
   );
 }
