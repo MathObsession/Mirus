@@ -25,3 +25,5 @@ mirus-ideator/.cache/
 mirus-ideator/.pytest_cache/
 mirus-ideator/local-discovery/.venv-local/
 mirus-ideator/local-discovery/run/
+mirus-ideator/
+my-chat.md

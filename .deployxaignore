@@ -1,0 +1,5 @@
+mirus-ideator/
+my-chat.md
+.next/
+node_modules/
+.env.local
