@@ -204,6 +204,15 @@ export default function Studio() {
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
+  useEffect(() => {
+    if (window.innerWidth >= 1024) return;
+    const frame = window.requestAnimationFrame(() => {
+      setLeftCollapsed(true);
+      setRightCollapsed(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   function persistSketch(nextBlueprint: Blueprint, nextReport: ResearchReport | null, nextSpark: string, nextFiles?: ProjectFile[]) {
     const pending = pendingSketchRef.current;
     const existing = (pending ? sketches.find((item) => item.id === pending.id) : undefined) ?? sketches.find((item) => item.id === activeSketchId);

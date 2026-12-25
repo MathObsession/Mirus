@@ -24,6 +24,7 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
   const [repo, setRepo] = useState("");
   const [result, setResult] = useState("");
   const [chatDraft, setChatDraft] = useState("");
+  const [activeTab, setActiveTab] = useState<"code" | "website">("code");
 
   if (prevFiles !== files) {
     setPrevFiles(files);
@@ -133,6 +134,7 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
       const data = await response.json() as { ok?: boolean; logs?: string[]; previewHtml?: string | null; message?: string };
       if (!response.ok) throw new Error(data.message ?? `Preview failed (${response.status}).`);
       setPreviewHtml(data.previewHtml ?? null);
+      if (data.previewHtml) setActiveTab("website");
       appendLogs((data.logs?.length ? data.logs : ["Preview check completed."]).map((line) => `[preview] ${line}`));
     } catch (error) {
       appendLogs([error instanceof Error ? error.message : "Preview failed."]);
@@ -204,7 +206,11 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
         </div>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Close create project"><MdClose size={20} /></button>
       </div>
-      <div className="create-overlay-body">
+      <div className="create-tabs" role="tablist" aria-label="Workspace views">
+        <button type="button" role="tab" aria-selected={activeTab === "code"} className={`create-tab${activeTab === "code" ? " active" : ""}`} onClick={() => setActiveTab("code")}>Code</button>
+        <button type="button" role="tab" aria-selected={activeTab === "website"} className={`create-tab${activeTab === "website" ? " active" : ""}`} onClick={() => setActiveTab("website")}>Website</button>
+      </div>
+      <div className={activeTab === "website" ? "create-overlay-body website-only" : "create-overlay-body"}>
         <div className="create-files">
           <div className="create-actions">
             <button type="button" className="primary-button" onClick={onGenerateCode} disabled={generatingCode || busy !== null}><MdPlayArrow size={14} /> {generatingCode ? "Generating files…" : "Generate starter files"}</button>

@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { MdClose, MdShuffle } from "react-icons/md";
+import { useMemo } from "react";
+import { MdClose } from "react-icons/md";
 import dynamic from "next/dynamic";
 import { mechanismMap, type MechanismMapPoint } from "@/data/mechanismMap";
 
@@ -51,8 +51,7 @@ function scenePosition(point: MechanismMapPoint): [number, number, number] {
   return [(point.x - 50) * 2, (50 - point.y) * 2, (point.z - 50) * 2];
 }
 
-export default function MechanismMap({ onCombinePins, disabled }: { onCombinePins: (pins: MechanismPin[]) => void; disabled?: boolean }) {
-  const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
+export default function MechanismMap({ selectedGroups, onToggleGroup, onClearGroups, disabled }: { selectedGroups: string[]; onToggleGroup: (group: string) => void; onClearGroups: () => void; disabled?: boolean }) {
 
   const groups = useMemo(() => {
     const present = [...new Set(mechanismMap.map((point) => point.group))];
@@ -139,27 +138,17 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
   }, [groups]);
 
   function toggleGroup(group: string) {
-    setSelectedGroups((current) => (current.includes(group) ? current.filter((item) => item !== group) : [...current, group]));
-  }
-
-  function generate() {
-    const sampled = selectedGroups.flatMap((group) => {
-      const points = mechanismMap.filter((point) => point.group === group);
-      if (!points.length) return [];
-      const picked = points[Math.floor(Math.random() * points.length)];
-      return [{ id: picked.id, label: picked.label }];
-    });
-    if (sampled.length) onCombinePins(sampled);
+    if (disabled) return;
+    onToggleGroup(group);
   }
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-        <span style={{ display: "flex", gap: 8 }}>
-          <button type="button" className="text-button" disabled={!selectedGroups.length} onClick={() => setSelectedGroups([])}>Clear</button>
-          <button type="button" className="primary-button" disabled={!selectedGroups.length || disabled} onClick={generate}><MdShuffle size={14} /> Generate from selected</button>
-        </span>
-      </div>
+      {!!selectedGroups.length && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+          <button type="button" className="text-button" disabled={disabled} onClick={onClearGroups}>Clear</button>
+        </div>
+      )}
       <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#0b0b0d", border: "1px solid #26262e", overflow: "hidden" }}>
         <MechanismScene3D points={scatterPoints} groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} />
       </div>
