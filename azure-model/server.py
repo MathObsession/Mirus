@@ -211,6 +211,7 @@ class SandboxFileIn(BaseModel):
 class SandboxRunRequest(BaseModel):
     sessionId: str
     action: str
+    prompt: str = ""
     files: list[SandboxFileIn] = Field(default_factory=list)
 
 
@@ -344,7 +345,8 @@ async def sandbox_run(req: SandboxRunRequest):
     try:
         _write_workspace(workspace, req.files)
         file_list = ", ".join(f.path for f in req.files[:20]) or "(empty project)"
-        prompt = (f"{_ACTION_PROMPTS[req.action]} Project files: {file_list}. "
+        base_prompt = req.prompt.strip() if req.prompt and req.prompt.strip() else _ACTION_PROMPTS[req.action]
+        prompt = (f"{base_prompt} Project files: {file_list}. "
                   "Work only inside this directory. Do not access secrets or files outside it.")
         env = {**os.environ, "HOME": str(Path.home()), "OPENCODE_DISABLE_AUTOUPDATE": "1"}
         proc = await asyncio.create_subprocess_exec(

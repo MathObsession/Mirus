@@ -19,7 +19,7 @@ export function azureSandboxConfigured() {
   return Boolean(sandboxConfig());
 }
 
-export async function runSandboxAction(action: SandboxAction, sessionId: string, files: ProjectFile[]) {
+export async function runSandboxAction(action: SandboxAction, sessionId: string, files: ProjectFile[], prompt?: string) {
   const config = sandboxConfig();
   if (!config) throw new Error("azure_sandbox_not_configured");
   let response: Response;
@@ -31,7 +31,7 @@ export async function runSandboxAction(action: SandboxAction, sessionId: string,
         "x-api-key": config.apiKey,
         "ngrok-skip-browser-warning": "true",
       },
-      body: JSON.stringify({ sessionId, action, files }),
+      body: JSON.stringify({ sessionId, action, files, ...(prompt ? { prompt } : {}) }),
       signal: AbortSignal.timeout(570_000),
       cache: "no-store",
       redirect: "error",

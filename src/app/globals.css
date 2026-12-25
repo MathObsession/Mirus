@@ -666,6 +666,18 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .studio-redesign .score-value { font-size: 15px; }
 @media (max-width: 1100px) { .sketch-main-grid { grid-template-columns: 1fr; } .sketch-side-col { position: static; } }
 
+/* Phone-friendly pass for the redesigned Studio */
+@media (max-width: 640px) {
+  .studio-redesign main .canvas { padding: 12px; }
+  .canvas-heading { flex-wrap: wrap; }
+  .new-sketch-types { grid-template-columns: 1fr; }
+  .create-files { border-right: 0; border-bottom: 1px solid var(--border-strong); }
+  .create-overlay-body { grid-template-columns: 1fr; overflow-y: auto; }
+  .create-side { min-height: 320px; }
+  .title-actions { flex-wrap: wrap; }
+  .side-left, .side-right { padding: 12px 10px; }
+}
+
 /* Studio redesign: history sidebar, collapsible rails, light-only shell, overlays */
 .studio-redesign main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .studio-redesign main .canvas { flex: 1; min-height: 0; }

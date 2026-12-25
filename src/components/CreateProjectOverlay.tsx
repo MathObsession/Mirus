@@ -19,10 +19,11 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
   const [selectedPath, setSelectedPath] = useState(files[0]?.path ?? "");
   const [sessionId, setSessionId] = useState("");
   const [logs, setLogs] = useState<string[]>(["OpenCode workspace ready. Generate starter files, run OpenCode, then Preview."]);
-  const [busy, setBusy] = useState<"build" | "test" | "preview" | "commit" | "zip" | null>(null);
+  const [busy, setBusy] = useState<"build" | "test" | "preview" | "commit" | "zip" | "chat" | null>(null);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [repo, setRepo] = useState("");
   const [result, setResult] = useState("");
+  const [chatDraft, setChatDraft] = useState("");
 
   if (prevFiles !== files) {
     setPrevFiles(files);
@@ -84,6 +85,35 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
       appendLogs(data.logs?.length ? data.logs : [`OpenCode ${action} ${data.ok === false ? "reported problems" : "completed"}.`]);
     } catch (error) {
       appendLogs([error instanceof Error ? error.message : "OpenCode run failed."]);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendChat() {
+    const message = chatDraft.trim();
+    if (!message || busy !== null) return;
+    const problem = validateDraft();
+    if (problem) { appendLogs([problem]); return; }
+    if (!sessionId) return;
+    setBusy("chat");
+    setChatDraft("");
+    appendLogs([`> ${message}`]);
+    try {
+      const response = await fetch("/api/sandbox", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test", prompt: message, files: draftFiles, sessionId }),
+      });
+      const data = await response.json() as { ok?: boolean; logs?: string[]; files?: ProjectFile[]; message?: string };
+      if (!response.ok) throw new Error(data.message ?? `OpenCode chat failed (${response.status}).`);
+      if (data.files?.length) {
+        setDraftFiles(data.files);
+        setSelectedPath(data.files[0]?.path ?? "");
+      }
+      appendLogs(data.logs?.length ? data.logs : ["OpenCode completed your request."]);
+    } catch (error) {
+      appendLogs([error instanceof Error ? error.message : "OpenCode chat failed."]);
     } finally {
       setBusy(null);
     }
@@ -211,6 +241,10 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
           ) : (
             <p className="rail-help">No files yet. Generate starter files, then run OpenCode to build on them.</p>
           )}
+          <form className="create-actions" onSubmit={(event) => { event.preventDefault(); void sendChat(); }}>
+            <input className="spark-input" style={{ flex: 1, minWidth: 160 }} value={chatDraft} onChange={(event) => setChatDraft(event.target.value)} placeholder="Message the OpenCode assistant…" aria-label="Message the OpenCode assistant" disabled={busy !== null || !draftFiles.length} />
+            <button type="submit" className="primary-button" disabled={busy !== null || !draftFiles.length || !chatDraft.trim()}>{busy === "chat" ? "Working…" : "Send"}</button>
+          </form>
           <div className="prompt-block" role="log" aria-live="polite" style={{ maxHeight: 180, overflowY: "auto", flex: "none" }}>
             {logs.map((line, index) => <div key={`${index}-${line.slice(0, 24)}`}>{line}</div>)}
           </div>

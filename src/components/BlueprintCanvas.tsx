@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { MdArrowDownward, MdContentCopy, MdFolderOpen, MdPlayArrow, MdTerminal } from "react-icons/md";
+import { MdArrowDownward, MdFolderOpen, MdTerminal } from "react-icons/md";
 import MechanismMap, { type MechanismPin } from "@/components/MechanismMap";
-import { scoreForDisplay } from "@/lib/scorePresentation";
 import type { Blueprint, ProjectFile, ResearchReport } from "@/lib/types";
 
 type Props = {
@@ -35,53 +34,25 @@ export default function BlueprintCanvas(props: Props) {
   const [tab, setTab] = useState<"overview" | "files" | "diff">("overview");
 
   return <section className="canvas" aria-label="Selected app blueprint">
+    <div className="plot-panel sketch-map-panel">
+      <div className="panel-title">Mechanism field · select fields to build on</div>
+      <MechanismMap onCombinePins={props.onCombinePins} disabled={props.isGeneratingReport} />
+    </div>
+
     <div className="canvas-heading">
       <div>
-        <div className="eyebrow">CONTRARIAN BLUEPRINTS <span aria-hidden="true">/</span> {props.blueprint.id.toUpperCase()}</div>
         <h1 className="blueprint-title">{props.blueprint.title}</h1>
         <p className="blueprint-subtitle">{props.blueprint.thesis}</p>
       </div>
       <div className="title-actions">
-        <button className="primary-button" onClick={props.onGenerateReport} disabled={props.isGeneratingReport || !props.projectFocus.trim()}><MdPlayArrow size={16} />{props.isGeneratingReport ? "Matching app idea…" : "Generate app idea"}</button>
-        <button className="outline-button" onClick={props.onGenerate} disabled={props.isGenerating}><MdFolderOpen size={14} />{props.isGenerating ? "Working…" : "Generate project"}</button>
+        <button className="primary-button" onClick={props.onGenerate} disabled={props.isGenerating}><MdFolderOpen size={14} />{props.isGenerating ? "Working…" : "Create project"}</button>
       </div>
     </div>
 
-    <div className="sketch-main-grid">
-      <div className="sketch-main-col">
     {props.report && <section className="report-overview has-report" aria-label="App idea" aria-live="polite">
       <div className="report-overview-head"><h2>App idea</h2><span className="report-source">{props.report.overviewSource}</span></div>
       <p>{props.report.overview}</p>
     </section>}
-
-    <section className="score-strip" aria-label="Blueprint scores">
-      <div className="score-cell"><div className="score-label">Viability Score</div><div className="score-value">{scoreForDisplay(props.blueprint.viabilityScore)}<span className="score-unit">/ 100</span></div></div>
-      <div className="score-cell"><div className="score-label">Blind-Spot Score</div><div className="score-value">{scoreForDisplay(props.blueprint.blindSpotScore)}<span className="score-unit">/ 100</span></div></div>
-      <div className="score-cell"><div className="score-label">Technical Primitives</div><div className="score-value">{props.blueprint.primitiveCount}<span className="score-unit">mechanisms</span></div></div>
-      <div className="build-fit"><div className="score-label">Build scope</div><div className="fit-tag"><span className="fit-mark" />{props.blueprint.scope}</div></div>
-    </section>
-
-    {props.report && <section className="research-report" aria-label="App build brief">
-      <div className="research-report-heading"><div><div className="eyebrow">BUILD BRIEF · {props.report.source === "released-model-bank" ? "RELEASED C1 BANK" : props.report.source === "released-model-live" ? "LIVE C1 BLOOM SCORER" : props.report.source === "azure-coherence" ? "AZURE COHERENCE MODEL" : props.report.source === "local-model" ? "LOCAL MODEL DRAFT" : "CURATED LOCAL MATCH"}</div><h2>{props.report.topic}</h2></div><span className="report-date">{new Date(props.report.generatedAt).toLocaleString()}</span></div>
-      <div className="research-report-sections">{props.report.sections.map((section, index) => <article className="research-section" key={`${section.title}-${index}`}><h3>{section.title}</h3><p>{section.body}</p>{section.bullets?.length ? <ul>{section.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}</ul> : null}</article>)}</div>
-    </section>}
-
-    <section className="primitive-layout" aria-label="Blueprint Technical Primitives">
-      {[{ title: "Core Engine", list: props.blueprint.corePrimitives, optional: false }, { title: "Modular Extensions", list: props.blueprint.modularExtensions, optional: true }].map((group) => <div className="primitive-column" key={group.title}>
-        <div className="primitive-header"><h2>{group.title}</h2><span className="primitive-count">{group.list.length} {group.optional ? "OPTIONAL" : "PRIMARY"}</span></div>
-        <div className="primitive-list">{group.list.length ? group.list.map((primitive, index) => <article className="primitive-item" key={primitive.name}>
-          <span className="primitive-index">{group.optional ? `+${index + 1}` : `0${index + 1}`}</span><div><div className="primitive-name">{primitive.name}</div><div className="primitive-domain">{primitive.domain} · {primitive.description}</div></div><span className="primitive-role">{group.optional ? "OPTIONAL" : primitive.role}</span>
-        </article>) : <p className="rail-help">No optional extensions. Keep the first version focused.</p>}</div>
-      </div>)}
-    </section>
-
-      </div>
-      <aside className="sketch-side-col">
-        <div className="plot-panel"><div className="panel-title">Mechanism field · pin concepts to combine</div><MechanismMap onCombinePins={props.onCombinePins} disabled={props.isGeneratingReport} /></div>
-      </aside>
-    </div>
-
-    <details className="inspector"><summary><span>Prompt Inspector · C1 Bloom build brief</span><span>EXPAND +</span></summary><div className="inspector-content"><pre className="prompt-block">{props.promptText}</pre><div className="title-actions"><button className="outline-button" onClick={props.onDraftPrompt} disabled={props.isDraftingPrompt}><MdPlayArrow size={14} />{props.isDraftingPrompt ? "Preparing…" : "Refresh build brief"}</button><button className="outline-button" onClick={props.onCopyPrompt}><MdContentCopy size={14} /> Copy Prompt</button></div></div></details>
 
     <section className="project-panel" aria-label="Generated project workspace">
       <nav className="tabbar" role="tablist" aria-label="Project views">{(["overview", "files", "diff"] as const).map((view) => <button key={view} role="tab" aria-selected={tab === view} className="tab" onClick={() => setTab(view)}>{view === "overview" ? "Project" : view === "files" ? `Files${props.files.length ? ` · ${props.files.length}` : ""}` : "Diff preview"}</button>)}</nav>

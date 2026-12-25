@@ -12,7 +12,7 @@ const allowedActions = new Set(["start", "build", "test"]);
 export async function POST(request: NextRequest) {
   const securityError = validatePostRequest(request);
   if (securityError) return securityError;
-  const body = await request.json().catch(() => ({})) as { action?: string; files?: ProjectFile[]; sessionId?: string };
+  const body = await request.json().catch(() => ({})) as { action?: string; files?: ProjectFile[]; sessionId?: string; prompt?: unknown };
   if (typeof body.action !== "string" || !allowedActions.has(body.action) || typeof body.sessionId !== "string" || !sessionPattern.test(body.sessionId) || !safeProjectFiles(body.files)) {
     return NextResponse.json({ error: "invalid_request", message: "Choose a supported preview action and provide a safe project file tree." }, { status: 400 });
   }
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
   const action = body.action as "start" | "build" | "test";
   if (azureSandboxConfigured()) {
     try {
-      return NextResponse.json(await runSandboxAction(action, body.sessionId, files), { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json(await runSandboxAction(action, body.sessionId, files, typeof body.prompt === "string" && body.prompt.trim() ? body.prompt.trim().slice(0, 2000) : undefined), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       const fallback = sandboxErrorResponse(error);
       return NextResponse.json({ state: fallback.status, ok: false, demo: false, code: fallback.code, message: fallback.message, logs: [fallback.message] }, { status: fallback.status === "COOLDOWN" ? 429 : 503, headers: { "Cache-Control": "no-store" } });

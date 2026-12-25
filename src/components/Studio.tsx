@@ -195,6 +195,15 @@ export default function Studio() {
     try { localStorage.setItem(sketchesKey, JSON.stringify(sketches)); } catch { /* Storage is optional. */ }
   }, [sketches, sketchesKey]);
 
+  useEffect(() => {
+    if (window.innerWidth >= 1024) return;
+    const frame = window.requestAnimationFrame(() => {
+      setLeftCollapsed(true);
+      setRightCollapsed(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   function persistSketch(nextBlueprint: Blueprint, nextReport: ResearchReport | null, nextSpark: string, nextFiles?: ProjectFile[]) {
     const pending = pendingSketchRef.current;
     const existing = (pending ? sketches.find((item) => item.id === pending.id) : undefined) ?? sketches.find((item) => item.id === activeSketchId);
@@ -261,29 +270,6 @@ export default function Studio() {
     setReport(null);
     resetProject();
     notify("APP BLUEPRINT LOADED · PROJECT CONTEXT UPDATED");
-  }
-
-  async function pairSpark() {
-    const spark = customSpark.trim();
-    if (!spark) return;
-    try {
-      const response = await fetch("/api/synthesize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ blueprint, customSpark: spark, primitiveCount, beta }),
-      });
-      const data = await response.json() as { blueprint?: Blueprint; prompt?: string; error?: string; message?: string };
-      if (!response.ok || !data.blueprint) throw new Error(data.message ?? data.error ?? "Spark matching did not return an app blueprint.");
-      resetProject();
-      setSparkOverlay(data.blueprint);
-      setDraftedPrompt(data.prompt ?? null);
-      setPairedSparkText(spark);
-      setReport(null);
-      persistSketch(data.blueprint, null, spark);
-      notify(`CUSTOM SPARK MATCHED · ${data.blueprint.title.toUpperCase()}`);
-    } catch (error) {
-      notify(error instanceof Error ? error.message.toUpperCase() : "CUSTOM SPARK MATCH FAILED");
-    }
   }
 
   async function generateAppIdea(override?: { topic: string; seedTokenIds: number[] }) {
@@ -448,7 +434,7 @@ export default function Studio() {
     ) : (
       <aside className="side-right" aria-label="Controls and chat">
         <div className="side-right-controls">
-          <ControlRail mode={computeMode} health={health} quota={quota} primitiveCount={primitiveCount} beta={beta} customSpark={customSpark} onMode={chooseMode} onPrimitiveCount={(value) => { setPrimitiveCount(value); setSparkOverlay(null); setReport(null); resetProject(); }} onBeta={(value) => { setBeta(value); setReport(null); }} onSpark={(value) => { setCustomSpark(value); setReport(null); setDraftedPrompt(null); }} onPairSpark={() => void pairSpark()} onOpenCompute={() => setComputeOpen(true)} />
+          <ControlRail mode={computeMode} health={health} quota={quota} primitiveCount={primitiveCount} beta={beta} onMode={chooseMode} onPrimitiveCount={(value) => { setPrimitiveCount(value); setSparkOverlay(null); setReport(null); resetProject(); }} onBeta={(value) => { setBeta(value); setReport(null); }} onOpenCompute={() => setComputeOpen(true)} />
         </div>
         <div className="side-right-chat">
           <BlueprintChat blueprint={blueprint} files={contextFiles} computeMode={computeMode} ollamaAvailable={health.ollamaAvailable} ollamaChatModel={health.ollamaChatModel} onEdit={setPendingEdit} />

@@ -9,11 +9,8 @@ type Props = {
   quota: WeeklyQuota | null;
   primitiveCount: number;
   beta: number;
-  customSpark: string;
   onPrimitiveCount: (value: number) => void;
   onBeta: (value: number) => void;
-  onSpark: (value: string) => void;
-  onPairSpark: () => void;
   onOpenCompute: () => void;
   onMode: (mode: ComputeMode) => void;
 };
@@ -28,12 +25,6 @@ export default function ControlRail(props: Props) {
 
       <label htmlFor="blind-spot" className="rail-label rail-label-spaced">Blind-Spot weight</label>
       <div className="range-row"><span className="range-bound">PROVEN</span><input id="blind-spot" type="range" min="0" max="1" step="0.01" value={props.beta} onChange={(event) => props.onBeta(Number(event.target.value))} aria-label="Blind-Spot Score weighting" /><span className="range-bound">CONTRARIAN</span></div>
-    </section>
-
-    <section className="rail-section">
-      <div className="section-label"><span>Custom Spark</span><span>{props.customSpark.length}/280</span></div>
-      <textarea id="custom-spark" className="spark-input" value={props.customSpark} onChange={(event) => props.onSpark(event.target.value)} maxLength={280} placeholder="e.g. help students find mistakes in algebra steps" aria-label="Custom Spark" />
-      <div className="spark-row"><span className="spark-hint">User, task, or constraint</span><button className="text-button" onClick={props.onPairSpark} disabled={!props.customSpark.trim()}>Pair ↗</button></div>
     </section>
 
     <section className="rail-section mode-section">

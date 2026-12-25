@@ -53,7 +53,6 @@ function scenePosition(point: MechanismMapPoint): [number, number, number] {
 
 export default function MechanismMap({ onCombinePins, disabled }: { onCombinePins: (pins: MechanismPin[]) => void; disabled?: boolean }) {
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
-  const [hovered, setHovered] = useState<{ label: string; group: string } | null>(null);
 
   const groups = useMemo(() => {
     const present = [...new Set(mechanismMap.map((point) => point.group))];
@@ -155,25 +154,14 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-        <span style={{ color: "var(--deep-slate, #44546a)", fontSize: 12 }}>{selectedGroups.length} field{selectedGroups.length === 1 ? "" : "s"} selected</span>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         <span style={{ display: "flex", gap: 8 }}>
           <button type="button" className="text-button" disabled={!selectedGroups.length} onClick={() => setSelectedGroups([])}>Clear</button>
           <button type="button" className="primary-button" disabled={!selectedGroups.length || disabled} onClick={generate}><MdShuffle size={14} /> Generate from selected</button>
         </span>
       </div>
       <div style={{ position: "relative", width: "100%", aspectRatio: "300 / 170", borderRadius: 14, background: "#0b0b0d", border: "1px solid #26262e", overflow: "hidden" }}>
-        <MechanismScene3D points={scatterPoints} groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} onHover={setHovered} />
-      </div>
-      <div style={{ marginTop: 6, color: "var(--deep-slate, #44546a)", fontSize: 12 }}>
-        Drag to orbit · scroll to zoom
-      </div>
-      <div aria-live="polite" style={{ minHeight: 34, marginTop: 2, color: "var(--deep-slate, #44546a)", fontSize: 12, lineHeight: 1.5 }}>
-        {hovered
-          ? `${hovered.label} · ${hovered.group}`
-          : selectedGroups.length
-            ? `Selected: ${selectedGroups.join(" · ")}. Generate randomly picks 1 idea from each.`
-            : "Click a labeled field — or any dot in it — to select it. Generate randomly picks one idea from each selected field."}
+        <MechanismScene3D points={scatterPoints} groups={groups} selectedGroups={selectedGroups} onToggleGroup={toggleGroup} />
       </div>
       {!!selectedGroups.length && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
@@ -184,25 +172,6 @@ export default function MechanismMap({ onCombinePins, disabled }: { onCombinePin
           ))}
         </div>
       )}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-        {groups.map((entry) => (
-          <button
-            key={entry.group}
-            type="button"
-            className="outline-button"
-            style={{
-              minHeight: 28, padding: "2px 9px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 5,
-              background: selectedGroups.includes(entry.group) ? "#ffffff" : undefined,
-              borderColor: selectedGroups.includes(entry.group) ? "#14181d" : undefined,
-            }}
-            aria-pressed={selectedGroups.includes(entry.group)}
-            onClick={() => toggleGroup(entry.group)}
-          >
-            <span style={{ width: 9, height: 9, borderRadius: 99, background: entry.color, display: "inline-block" }} />
-            {entry.group} ({entry.count})
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

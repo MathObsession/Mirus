@@ -24,7 +24,6 @@ type Props = {
   groups: SceneGroup[];
   selectedGroups: string[];
   onToggleGroup: (group: string) => void;
-  onHover: (point: ScenePoint | null) => void;
 };
 
 // Each group shares one amoeba-deformed sphere design; points only jitter in size.
@@ -67,7 +66,7 @@ function amoebaGeometry(seed: number) {
   return geometry;
 }
 
-export default function MechanismScene3D({ points, groups, selectedGroups, onToggleGroup, onHover }: Props) {
+export default function MechanismScene3D({ points, groups, selectedGroups, onToggleGroup }: Props) {
   const colorFor = useMemo(() => new Map(groups.map((entry) => [entry.group, entry.color])), [groups]);
 
   const geometryByGroup = useMemo(
@@ -101,8 +100,6 @@ export default function MechanismScene3D({ points, groups, selectedGroups, onTog
             position={[point.x, point.y, point.z]}
             scale={sizeJitter}
             onClick={(event) => { event.stopPropagation(); onToggleGroup(point.group); }}
-            onPointerOver={(event) => { event.stopPropagation(); onHover(point); }}
-            onPointerOut={() => onHover(null)}
           >
             <meshStandardMaterial color={cloudColor(colorFor.get(point.group) ?? "#8b98a9", isSelected, dimmed)} roughness={0.45} metalness={0} />
           </mesh>
@@ -126,7 +123,7 @@ export default function MechanismScene3D({ points, groups, selectedGroups, onTog
               padding: "2px 4px",
               cursor: "pointer",
               fontFamily: "inherit",
-              fontSize: selectedGroups.includes(entry.group) ? 15 : 14,
+              fontSize: 11.5,
               fontWeight: selectedGroups.includes(entry.group) ? 700 : 600,
               letterSpacing: "0.03em",
               color: selectedGroups.includes(entry.group) ? "#ffffff" : "#b9c6de",
