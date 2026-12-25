@@ -375,3 +375,105 @@ async def sandbox_run(req: SandboxRunRequest):
     finally:
         _sandbox_running -= 1
         semaphore.release()
+
+
+class PreviewRunRequest(BaseModel):
+    sessionId: str = ""
+    files: list[SandboxFileIn] = Field(default_factory=list)
+
+
+async def _run_preview_cmd(cmd, cwd, timeout):
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, cwd=str(cwd),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    timed_out = False
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        timed_out = True
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            out, err = await proc.communicate()
+        except Exception:
+            out, err = b"", b""
+    combined = (out + err).decode("utf-8", "ignore").strip()
+    return proc.returncode or 0, timed_out, combined
+
+
+@app.post("/preview/run", dependencies=[Depends(check_key)])
+async def preview_run(req: PreviewRunRequest):
+    _validate_sandbox_files(req.files)
+    session_id = req.sessionId if _SESSION_RE.match(req.sessionId or "") else f"preview{os.urandom(4).hex()}"
+    workspace = SANDBOX_ROOT / f"{session_id}-preview"
+    _write_workspace(workspace, req.files)
+    logs: list[str] = []
+    ok = True
+    ran = False
+    preview_html = None
+    index = workspace / "index.html"
+    if index.is_file():
+        try:
+            preview_html = index.read_text(encoding="utf-8")[:200_000]
+        except OSError:
+            preview_html = None
+        if preview_html:
+            logs.append("Static preview ready (index.html).")
+            ran = True
+    py_files = [p for p in workspace.rglob("*.py") if "__pycache__" not in p.parts][:10]
+    for py in py_files:
+        ran = True
+        rc, timed_out, text = await _run_preview_cmd(["python3", "-m", "py_compile", str(py)], workspace, 60)
+        rel = py.relative_to(workspace).as_posix()
+        logs.append(f"py_compile {rel}: {'ok' if rc == 0 and not timed_out else 'failed'}")
+        if text:
+            logs.append(text[-1000:])
+        if rc != 0 or timed_out:
+            ok = False
+    main_py = next((workspace / name for name in ("main.py", "app.py") if (workspace / name).is_file()), None)
+    if main_py is not None:
+        ran = True
+        rc, timed_out, text = await _run_preview_cmd(["python3", str(main_py)], workspace, 10)
+        if timed_out:
+            logs.append(f"{main_py.name} started (stopped after 10s probe).")
+        elif rc == 0:
+            logs.append(f"{main_py.name} exited cleanly.")
+        else:
+            ok = False
+            logs.append(f"{main_py.name} failed: {text[-1500:]}")
+    if (workspace / "package.json").is_file():
+        js_files = [p for p in workspace.rglob("*") if p.is_file() and p.suffix in (".js", ".mjs", ".cjs") and "node_modules" not in p.parts][:5]
+        if js_files and shutil.which("node"):
+            ran = True
+            for js in js_files:
+                rc, timed_out, text = await _run_preview_cmd(["node", "--check", str(js)], workspace, 60)
+                rel = js.relative_to(workspace).as_posix()
+                logs.append(f"node --check {rel}: {'ok' if rc == 0 and not timed_out else 'failed'}")
+                if text:
+                    logs.append(text[-1000:])
+                if rc != 0 or timed_out:
+                    ok = False
+        elif js_files:
+            logs.append("Node.js is not installed on the sandbox VM; skipped JS syntax check.")
+            ran = True
+        else:
+            logs.append("Node project detected; TypeScript sources are checked by the OpenCode build action.")
+    rs_files = [p for p in workspace.rglob("*.rs") if "target" not in p.parts][:10]
+    if rs_files:
+        ran = True
+        if (workspace / "Cargo.toml").is_file() and shutil.which("cargo"):
+            rc, timed_out, text = await _run_preview_cmd(["cargo", "check"], workspace, 120)
+            logs.append(f"cargo check: {'ok' if rc == 0 and not timed_out else 'failed'}")
+            if text:
+                logs.append(text[-1500:])
+            if rc != 0 or timed_out:
+                ok = False
+        else:
+            logs.append("Rust compiler (cargo) is not installed on the sandbox VM; skipped Rust check.")
+    if not ran:
+        logs.append("No runnable entry detected (looked for index.html, Python, Node, Rust files); showing file preview only.")
+    return {"ok": ok, "logs": logs[-60:], "previewHtml": preview_html}

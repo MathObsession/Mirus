@@ -42,6 +42,11 @@ mkdir -p ~/.config/opencode ~/mirus-sessions
 cp -f opencode.json ~/.config/opencode/opencode.json
 # MIRUS_ROUTER_API_KEY must be present in service.env (never commit it).
 
+if ! command -v node >/dev/null; then
+  curl -fsSL -o /tmp/node.tar.xz https://nodejs.org/dist/v20.19.0/node-v20.19.0-linux-x64.tar.xz
+  sudo tar xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+fi
+
 sudo cp mirus-model.service /etc/systemd/system/mirus-model.service
 sudo cp mirus-ngrok.service /etc/systemd/system/mirus-ngrok.service
 sudo systemctl daemon-reload

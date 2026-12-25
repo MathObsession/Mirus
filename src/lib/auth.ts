@@ -6,7 +6,12 @@ const hasGitHub = Boolean(process.env.GITHUB_ID && process.env.GITHUB_SECRET);
 
 export const { auth, handlers, signIn, signOut } = NextAuth({
   providers: hasGitHub
-    ? [GitHub({ clientId: process.env.GITHUB_ID, clientSecret: process.env.GITHUB_SECRET })]
+    ? [GitHub({
+        clientId: process.env.GITHUB_ID,
+        clientSecret: process.env.GITHUB_SECRET,
+        // repo scope lets Mirus commit generated projects to the signed-in user's repositories.
+        authorization: { params: { scope: "read:user user:email repo" } },
+      })]
     : [],
   secret: localAppSecret(),
   trustHost: true,
