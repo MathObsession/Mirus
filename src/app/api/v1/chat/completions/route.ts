@@ -249,7 +249,7 @@ export async function POST(request: Request) {
   const toolChoice = parseToolChoice(body.tool_choice);
   if (toolChoice === null) return json({ error: { message: "Invalid tool_choice", type: "invalid_request_error" } }, 400);
   const temperature = typeof body.temperature === "number" ? Math.max(0, Math.min(1.5, body.temperature)) : 0.2;
-  const maxTokens = typeof body.max_tokens === "number" ? Math.floor(Math.max(1, Math.min(MAX_TOKENS, body.max_tokens))) : 2_048;
+  const maxTokens = typeof body.max_tokens === "number" ? Math.floor(Math.max(1, Math.min(MAX_TOKENS, body.max_tokens))) : 8_192;
   const providers = getHostProviders();
   if (!providers.length) return json({ error: { message: "No host providers are configured", type: "server_error" } }, 503);
 

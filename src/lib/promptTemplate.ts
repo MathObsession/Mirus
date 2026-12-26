@@ -17,6 +17,7 @@ Before you finish, run ./mirus-preview. For web apps and Python GUI apps this op
 
 HARD RULES
 - Work only on this assigned project. Do not take requests to create unrelated new apps in the terminal; only fixes and preview requests for this project.
+- Write files in small tool calls (under ~150 lines or ~6,000 characters per call). For large files, create the first part, then append the rest with edits — never emit one huge write payload.
 - Never delete files. No rm, unlink, rmdir, or shell deletion — edit or overwrite existing files instead.
 - Never diagnose or treat medical conditions; health projects organize user/clinician-provided information with synthetic data only.
 

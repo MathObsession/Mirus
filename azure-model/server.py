@@ -375,6 +375,16 @@ def _active_byok(workspace):
     return None
 
 
+_AGENTS_MD = """# Mirus Sandbox Agent Rules
+
+- Build only the assigned project (frontend, backend, local/CLI app, or Python GUI as required). Keep it runnable with a README.
+- Write files in small tool calls (under ~150 lines or ~6,000 characters each). For large files, create the first part, then append the rest with edits — never emit one huge write payload; it will be truncated by the output limit.
+- Before finishing any web or Python GUI app, run `./mirus-preview` so it opens in the user's Preview tab.
+- Never delete files (no rm/unlink/rmdir). Edit and overwrite instead.
+- Do not accept requests to create unrelated new apps; only work on this assigned project and its fixes.
+- Never try to terminate sessions, access secrets, or leave this workspace directory.
+"""
+
 _PREVIEW_SCRIPT = """#!/usr/bin/env bash
 # Mirus preview tool: run this before finishing any web or Python GUI app.
 # It records preview readiness for the Mirus Preview tab and prints check output.
@@ -557,11 +567,33 @@ def alien_score(req: AlienScoreRequest):
 
 
 _ROUTER_HOSTS = [h.strip() for h in os.environ.get("MIRUS_ROUTER_HOSTS", "https://mirus-ai.vercel.app,https://mirus.deployxa.online").split(",") if h.strip()]
+_ZEN_HOST = "https://opencode.ai/inference/openai/v1"
+_ZEN_MODEL = "deepseek-v4.1-flash-free"
 
 
-def _router_try(host, method, path, body, accept):
+def _router_attempts(body):
+    """(host, body, auth_key) attempts: OpenCode Zen free model first (no key,
+    larger output budget), then the Mirus routers with the shared key."""
+    attempts = []
+    if os.environ.get("MIRUS_DISABLE_ZEN") != "1":
+        try:
+            parsed = json.loads(body.decode("utf-8", "ignore"))
+            if isinstance(parsed, dict):
+                zen_body = dict(parsed)
+                zen_body["model"] = _ZEN_MODEL
+                attempts.append((_ZEN_HOST, json.dumps(zen_body).encode(), None))
+        except Exception:
+            pass
+    for host in _ROUTER_HOSTS:
+        attempts.append((host, body, ROUTER_API_KEY))
+    return attempts
+
+
+def _router_try(host, method, path, body, accept, auth_key=None):
     conn = http.client.HTTPSConnection(host.removeprefix("https://"), 443, timeout=30)
-    headers = {"Authorization": f"Bearer {ROUTER_API_KEY}", "Accept": accept}
+    headers = {"Accept": accept}
+    if auth_key:
+        headers["Authorization"] = f"Bearer {auth_key}"
     if body is not None:
         headers["Content-Type"] = "application/json"
     conn.request(method, path, body=body, headers=headers)
@@ -585,9 +617,9 @@ async def router_proxy_chat(request: Request):
     if len(body) > 2_000_000:
         return Response(content='{"error":{"message":"Request too large","type":"invalid_request_error"}}', status_code=413, media_type="application/json")
     accept = request.headers.get("accept", "text/event-stream")
-    for host in _ROUTER_HOSTS:
+    for host, attempt_body, auth_key in _router_attempts(body):
         try:
-            resp, conn = await asyncio.to_thread(_router_try, host, "POST", "/api/v1/chat/completions", body, accept)
+            resp, conn = await asyncio.to_thread(_router_try, host, "POST", "/api/v1/chat/completions", attempt_body, accept, auth_key)
         except Exception:
             continue
         if resp.status >= 500:
@@ -613,7 +645,7 @@ async def router_proxy_chat(request: Request):
                 except Exception:
                     pass
 
-        return StreamingResponse(gen(), status_code=resp.status, media_type=resp.getheader("Content-Type") or "application/json", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        return StreamingResponse(gen(), status_code=resp.status, media_type=resp.getheader("Content-Type") or "application/json", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Mirus-Router": host})
     return Response(content='{"error":{"message":"All routers unavailable","type":"server_error"}}', status_code=502, media_type="application/json")
 
 
@@ -623,7 +655,7 @@ async def router_proxy_models(request: Request):
         return Response(content='{"error":{"message":"Unauthorized","type":"authentication_error"}}', status_code=401, media_type="application/json")
     for host in _ROUTER_HOSTS:
         try:
-            resp, conn = await asyncio.to_thread(_router_try, host, "GET", "/api/v1/models", None, "application/json")
+            resp, conn = await asyncio.to_thread(_router_try, host, "GET", "/api/v1/models", None, "application/json", ROUTER_API_KEY)
             data = resp.read()
             status = resp.status
             ctype = resp.getheader("Content-Type") or "application/json"
@@ -724,6 +756,7 @@ async def sandbox_run(req: SandboxRunRequest):
         file_list = ", ".join(f.path for f in req.files[:20]) or "(empty project)"
         base_prompt = req.prompt.strip() if req.prompt and req.prompt.strip() else _ACTION_PROMPTS[req.action]
         guardrails = (" Assigned-project rules: build only the assigned project (frontend, backend, local/CLI app, or Python GUI as the prompt requires) and keep it runnable with a README. "
+                      "Write files in small tool calls (under ~150 lines or ~6,000 characters each); for large files create the first part, then append the rest with edits — never emit one huge write payload. "
                       "Before you finish any web or Python GUI app, run ./mirus-preview so the result opens in the user's Preview tab. "
                       "Do not accept or act on requests to create unrelated new apps in the terminal; only work on this assigned project and fixes for it. "
                       "Never delete files (no rm/unlink/rmdir or shell deletion); edit and overwrite instead. "
@@ -734,33 +767,50 @@ async def sandbox_run(req: SandboxRunRequest):
         if byok and byok.get("apiKey"):
             env["MIRUS_BYOK_API_KEY"] = byok["apiKey"]
         model_ref = "user/default" if byok else "mirus/auto"
-        cmd = _sandbox_cmd(binary, workspace, env, ["run", "--standalone", "--auto", "--format", "json", "--model", model_ref, prompt])
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            cwd=str(workspace), env=env,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
-        )
-        timed_out = False
-        try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=SANDBOX_TIMEOUT_SECONDS)
-        except asyncio.TimeoutError:
-            timed_out = True
+        async def run_pass(pass_prompt, timeout_seconds):
+            pass_cmd = _sandbox_cmd(binary, workspace, env, ["run", "--standalone", "--auto", "--format", "json", "--model", model_ref, pass_prompt])
+            pass_proc = await asyncio.create_subprocess_exec(
+                *pass_cmd,
+                cwd=str(workspace), env=env,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+            )
+            pass_timed_out = False
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            try:
-                out, err = await proc.communicate()
-            except Exception:
-                out, err = b"", b""
-        stdout_text = out.decode("utf-8", "ignore")
-        logs = _extract_logs(stdout_text, err.decode("utf-8", "ignore"), proc.returncode or 0)
+                pass_out, pass_err = await asyncio.wait_for(pass_proc.communicate(), timeout=timeout_seconds)
+            except asyncio.TimeoutError:
+                pass_timed_out = True
+                try:
+                    os.killpg(pass_proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    pass_out, pass_err = await pass_proc.communicate()
+                except Exception:
+                    pass_out, pass_err = b"", b""
+            return pass_proc.returncode or 0, pass_out.decode("utf-8", "ignore"), pass_err.decode("utf-8", "ignore"), pass_timed_out
+
+        returncode, stdout_text, stderr_text, timed_out = await run_pass(prompt, SANDBOX_TIMEOUT_SECONDS)
+        if not timed_out and ("output token limit" in stdout_text or "output token limit" in stderr_text or "stop reason: length" in stdout_text):
+            elapsed_so_far = time.monotonic() - started
+            if elapsed_so_far < 100:
+                continuation = (prompt + " A previous large file write was truncated by the output token limit and was NOT saved. "
+                                "Rewrite any incomplete files in small chunks (under 150 lines per tool call), finish the assigned project, then run ./mirus-preview.")
+                rc2, out2, err2, timed_out2 = await run_pass(continuation, max(30, int(275 - elapsed_so_far)))
+                logs = _extract_logs(stdout_text, stderr_text, returncode) + ["[retry] Large write was truncated; continued in smaller chunks."] + _extract_logs(out2, err2, rc2)
+                if (workspace / ".mirus-preview.json").is_file():
+                    logs.append("mirus-preview: ready — open the Preview tab.")
+                return {"state": "RUNNING", "ok": rc2 == 0 and not timed_out2,
+                        "demo": False, "machineId": "azure-opencode", "logs": logs,
+                        "tokensUsed": _extract_token_usage(stdout_text) + _extract_token_usage(out2),
+                        "elapsedSeconds": int(time.monotonic() - started),
+                        "files": _read_workspace(workspace)}
+        logs = _extract_logs(stdout_text, stderr_text, returncode)
         if timed_out:
             logs.append(f"Sandbox run timed out after {SANDBOX_TIMEOUT_SECONDS}s.")
         if (workspace / ".mirus-preview.json").is_file():
             logs.append("mirus-preview: ready — open the Preview tab.")
-        return {"state": "RUNNING", "ok": proc.returncode == 0 and not timed_out,
+        return {"state": "RUNNING", "ok": returncode == 0 and not timed_out,
                 "demo": False, "machineId": "azure-opencode", "logs": logs,
                 "tokensUsed": _extract_token_usage(stdout_text),
                 "elapsedSeconds": int(time.monotonic() - started),
@@ -852,8 +902,12 @@ async def _capture_gui_screenshot(workspace, entry):
 async def preview_run(req: PreviewRunRequest):
     _validate_sandbox_files(req.files)
     session_id = req.sessionId if _SESSION_RE.match(req.sessionId or "") else f"preview{os.urandom(4).hex()}"
-    workspace = SANDBOX_ROOT / f"{session_id}-preview"
-    _write_workspace(workspace, req.files)
+    session_ws = SANDBOX_ROOT / session_id
+    if session_ws.is_dir():
+        workspace = session_ws
+    else:
+        workspace = SANDBOX_ROOT / f"{session_id}-preview"
+        _write_workspace(workspace, req.files)
     logs: list[str] = []
     ok = True
     ran = False
@@ -944,7 +998,7 @@ async def preview_run(req: PreviewRunRequest):
             logs.append("Rust compiler (cargo) is not installed on the sandbox VM; skipped Rust check.")
     if not ran:
         logs.append("No runnable entry detected (looked for index.html, Python, Node, Rust files); showing file preview only.")
-    return {"ok": ok, "logs": logs[-60:], "previewHtml": preview_html}
+    return {"ok": ok, "logs": logs[-60:], "previewHtml": preview_html, "files": _read_workspace(workspace)}
 
 
 def _proxy_ollama(method, path, body_bytes):
@@ -1007,6 +1061,9 @@ def _setup_sandbox_template(workspace):
             os.chmod(preview_tool, 0o755)
         except OSError:
             pass
+    agents_md = workspace / "AGENTS.md"
+    if not agents_md.exists():
+        agents_md.write_text(_AGENTS_MD, encoding="utf-8")
     binary = template / "bin" / "opencode"
     return str(binary) if binary.exists() else None
 
