@@ -559,6 +559,10 @@ def _sandbox_cmd(binary, workspace, env, args):
             "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
             "--setenv", "OPENCODE_DISABLE_AUTOUPDATE", "1",
         ]
+        # /etc/resolv.conf symlinks into /run/systemd/resolve on this VM;
+        # without the bind, DNS inside the bubble dangles and agents hang.
+        if Path("/run/systemd/resolve").is_dir():
+            cmd += ["--ro-bind", "/run/systemd/resolve", "/run/systemd/resolve"]
         if env.get("MIRUS_ROUTER_API_KEY"):
             cmd += ["--setenv", "MIRUS_ROUTER_API_KEY", env["MIRUS_ROUTER_API_KEY"]]
         if env.get("TERM"):
