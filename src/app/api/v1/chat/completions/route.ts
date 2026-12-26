@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual, randomUUID } from "node:crypto";
 import { getHostProviders } from "@/lib/hostProviderPool";
 
 export const runtime = "nodejs";
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 type ChatMessage = {

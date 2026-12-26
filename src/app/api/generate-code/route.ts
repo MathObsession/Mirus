@@ -10,7 +10,7 @@ import { gatewayHealth, gatewayRequest } from "@/lib/gateway";
 import { buildEngineeringPrompt } from "@/lib/promptTemplate";
 
 export const runtime = "nodejs";
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 function responseWithCookie(body: unknown, request: NextRequest, visitor: string, existing: string | null, init?: ResponseInit) {
   const response = NextResponse.json(sanitizeProductValue(body), init);

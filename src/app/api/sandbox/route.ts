@@ -6,7 +6,7 @@ import { auth } from "@/lib/auth";
 import { accountKey, isSuspended, recordSandboxSeconds, recordTokens, suspendAccount, usageStatus } from "@/lib/sandboxUsage";
 
 export const runtime = "nodejs";
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 const sessionPattern = /^[a-zA-Z0-9_-]{4,32}$/;
 const allowedActions = new Set(["start", "build", "test"]);

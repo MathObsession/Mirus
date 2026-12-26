@@ -1,0 +1,8 @@
+mirus-ideator/
+node_modules/
+.next/
+.vercel/
+.data-cache/
+.model-cache/
+.source-cache/
+my-chat.md

@@ -27,3 +27,5 @@ mirus-ideator/local-discovery/.venv-local/
 mirus-ideator/local-discovery/run/
 mirus-ideator/
 my-chat.md
+.vercel
+.env*
