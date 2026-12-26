@@ -173,6 +173,41 @@ function extractAssistant(value: unknown) {
   return { content, toolCalls, finishReason: choice?.finish_reason ?? "stop", usage: body.usage };
 }
 
+type Accumulated = { content: string; toolCalls: Map<number, ToolCall & { index: number }>; finishReason: string; usage?: unknown };
+
+function newAccumulator(): Accumulated {
+  return { content: "", toolCalls: new Map(), finishReason: "stop" };
+}
+
+function absorbEvent(acc: Accumulated, event: unknown) {
+  if (!event || typeof event !== "object") return;
+  const body = event as { choices?: Array<{ delta?: { content?: unknown; tool_calls?: unknown }; finish_reason?: string | null }>; usage?: unknown };
+  const choice = body.choices?.[0];
+  if (typeof choice?.delta?.content === "string") acc.content += choice.delta.content;
+  if (Array.isArray(choice?.delta?.tool_calls)) {
+    for (const raw of choice.delta.tool_calls) {
+      if (!raw || typeof raw !== "object") continue;
+      const item = raw as { index?: number; id?: string; function?: { name?: string; arguments?: string } };
+      const index = typeof item.index === "number" ? item.index : acc.toolCalls.size;
+      const existing = acc.toolCalls.get(index) ?? { index, id: `call_${index}`, type: "function" as const, function: { name: "", arguments: "" } };
+      if (item.id) existing.id = item.id;
+      if (item.function?.name) existing.function.name += item.function.name;
+      if (typeof item.function?.arguments === "string") existing.function.arguments += item.function.arguments;
+      acc.toolCalls.set(index, existing);
+    }
+  }
+  if (choice?.finish_reason) acc.finishReason = choice.finish_reason;
+  if (body.usage) acc.usage = body.usage;
+}
+
+function sseLinePayload(line: string): unknown | "DONE" | null {
+  if (!line.startsWith("data:")) return null;
+  const payload = line.slice(5).trim();
+  if (payload === "[DONE]") return "DONE";
+  if (!payload) return null;
+  try { return JSON.parse(payload); } catch { return null; }
+}
+
 async function readBoundedBody(request: Request) {
   if (!request.body) return "";
   const reader = request.body.getReader();
@@ -227,9 +262,15 @@ export async function POST(request: Request) {
     const healthy = providers.filter((provider) => (unavailableUntil.get(`${provider.baseUrl}:${provider.model}`) ?? 0) <= now);
     const pool = healthy.length ? healthy : providers;
     const start = cursor++ % pool.length;
+    const id = `chatcmpl-${randomUUID()}`;
+    const created = Math.floor(Date.now() / 1000);
+    const overallDeadline = Date.now() + 240_000;
     for (let offset = 0; offset < pool.length; offset += 1) {
       const provider = pool[(start + offset) % pool.length];
       const providerKey = `${provider.baseUrl}:${provider.model}`;
+      const attempt = new AbortController();
+      const firstTimer = setTimeout(() => attempt.abort(), 20_000);
+      let restTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         const response = await fetch(`${provider.baseUrl}/chat/completions`, {
           method: "POST",
@@ -239,56 +280,130 @@ export async function POST(request: Request) {
             messages,
             temperature,
             max_tokens: maxTokens,
-            stream: false,
+            stream: true,
             ...(tools?.length ? { tools } : {}),
             ...(typeof toolChoice !== "undefined" ? { tool_choice: toolChoice } : {}),
           }),
-          signal: AbortSignal.timeout(120_000),
+          signal: attempt.signal,
           cache: "no-store",
           redirect: "error",
         });
-        const raw = await response.text();
-        if (!response.ok || raw.length > 2_000_000) { unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS); continue; }
-        let parsed: unknown;
-        try { parsed = JSON.parse(raw); } catch { unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS); continue; }
-        const assistant = extractAssistant(parsed);
-        if (!assistant || (!assistant.content && !assistant.toolCalls.length)) { unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS); continue; }
-        unavailableUntil.delete(providerKey);
-        const id = `chatcmpl-${randomUUID()}`;
-        const created = Math.floor(Date.now() / 1000);
-        if (body.stream === true) {
-          const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
-            `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model: "mirus-auto", choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`;
-          const firstDelta: Record<string, unknown> = {
-            role: "assistant",
-            content: assistant.content ?? "",
-            ...(assistant.toolCalls.length ? {
-              tool_calls: assistant.toolCalls.map((toolCall, index) => ({
-                index, id: toolCall.id, type: "function",
-                function: { name: toolCall.function.name, arguments: toolCall.function.arguments },
-              })),
-            } : {}),
-          };
-          const streamBody = `${chunk(firstDelta, null)}${chunk({}, assistant.finishReason)}data: [DONE]\n\n`;
-          return new Response(streamBody, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
+        const contentType = response.headers.get("content-type") ?? "";
+        if (!response.ok || !response.body) {
+          clearTimeout(firstTimer);
+          unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS);
+          continue;
         }
-        return json({
-          id,
-          object: "chat.completion",
-          created,
-          model: "mirus-auto",
-          choices: [{
-            index: 0,
-            message: {
+        if (!contentType.includes("text/event-stream")) {
+          clearTimeout(firstTimer);
+          const raw = await response.text();
+          const assistant = raw.length <= 2_000_000 ? extractAssistant(JSON.parse(raw)) : null;
+          if (!assistant || (!assistant.content && !assistant.toolCalls.length)) {
+            unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS);
+            continue;
+          }
+          unavailableUntil.delete(providerKey);
+          if (body.stream === true) {
+            const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+              `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model: "mirus-auto", choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`;
+            const firstDelta: Record<string, unknown> = {
               role: "assistant",
-              content: assistant.content || null,
-              ...(assistant.toolCalls.length ? { tool_calls: assistant.toolCalls } : {}),
+              content: assistant.content ?? "",
+              ...(assistant.toolCalls.length ? { tool_calls: assistant.toolCalls.map((toolCall, index) => ({ index, id: toolCall.id, type: "function", function: { name: toolCall.function.name, arguments: toolCall.function.arguments } })) } : {}),
+            };
+            return new Response(`${chunk(firstDelta, null)}${chunk({}, assistant.finishReason)}data: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
+          }
+          return json({ id, object: "chat.completion", created, model: "mirus-auto", choices: [{ index: 0, message: { role: "assistant", content: assistant.content || null, ...(assistant.toolCalls.length ? { tool_calls: assistant.toolCalls } : {}) }, finish_reason: assistant.finishReason }], ...(assistant.usage ? { usage: assistant.usage } : {}) });
+        }
+        const reader = response.body.getReader();
+        const first = await reader.read();
+        clearTimeout(firstTimer);
+        if (first.done || !first.value) {
+          unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS);
+          continue;
+        }
+        unavailableUntil.delete(providerKey);
+        restTimer = setTimeout(() => attempt.abort(), Math.max(1_000, overallDeadline - Date.now()));
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+        if (body.stream === true) {
+          let pending: Uint8Array | undefined = first.value;
+          let buffer = "";
+          const transformLine = (line: string): string => {
+            const payload = sseLinePayload(line);
+            if (payload === "DONE") return "data: [DONE]\n\n";
+            if (payload && typeof payload === "object") return `data: ${JSON.stringify({ ...(payload as Record<string, unknown>), id, model: "mirus-auto" })}\n\n`;
+            return `${line}\n`;
+          };
+          const stream = new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              try {
+                let chunkBytes = pending;
+                pending = undefined;
+                if (!chunkBytes) {
+                  const result = await reader.read();
+                  if (result.done) {
+                    if (buffer.trim()) controller.enqueue(encoder.encode(transformLine(buffer)));
+                    if (restTimer) clearTimeout(restTimer);
+                    controller.close();
+                    return;
+                  }
+                  chunkBytes = result.value;
+                }
+                buffer += decoder.decode(chunkBytes, { stream: true });
+                let newline = buffer.indexOf("\n");
+                while (newline >= 0) {
+                  const line = buffer.slice(0, newline);
+                  buffer = buffer.slice(newline + 1);
+                  if (line.trim()) controller.enqueue(encoder.encode(transformLine(line)));
+                  newline = buffer.indexOf("\n");
+                }
+              } catch {
+                if (restTimer) clearTimeout(restTimer);
+                try { controller.close(); } catch { /* already closed */ }
+              }
             },
-            finish_reason: assistant.finishReason,
-          }],
-          ...(assistant.usage ? { usage: assistant.usage } : {}),
-        });
+            cancel() {
+              if (restTimer) clearTimeout(restTimer);
+              attempt.abort();
+              reader.cancel().catch(() => undefined);
+            },
+          });
+          return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
+        }
+        const acc = newAccumulator();
+        let textBuffer = "";
+        const feed = (bytes: Uint8Array) => {
+          textBuffer += decoder.decode(bytes, { stream: true });
+          let newline = textBuffer.indexOf("\n");
+          while (newline >= 0) {
+            const line = textBuffer.slice(0, newline);
+            textBuffer = textBuffer.slice(newline + 1);
+            const payload = sseLinePayload(line);
+            if (payload && payload !== "DONE") absorbEvent(acc, payload);
+            newline = textBuffer.indexOf("\n");
+          }
+        };
+        feed(first.value);
+        let next = await reader.read();
+        while (!next.done) {
+          feed(next.value);
+          next = await reader.read();
+        }
+        if (textBuffer.trim()) {
+          const payload = sseLinePayload(textBuffer);
+          if (payload && payload !== "DONE") absorbEvent(acc, payload);
+        }
+        if (restTimer) clearTimeout(restTimer);
+        const toolCalls: ToolCall[] = [...acc.toolCalls.values()].sort((a, b) => a.index - b.index).map((entry) => ({ id: entry.id, type: "function", function: entry.function }));
+        if (!acc.content && !toolCalls.length) {
+          unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS);
+          continue;
+        }
+        return json({ id, object: "chat.completion", created, model: "mirus-auto", choices: [{ index: 0, message: { role: "assistant", content: acc.content || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) }, finish_reason: acc.finishReason }], ...(acc.usage ? { usage: acc.usage } : {}) });
       } catch {
+        clearTimeout(firstTimer);
+        if (restTimer) clearTimeout(restTimer);
         unavailableUntil.set(providerKey, Date.now() + COOLDOWN_MS);
         // Fail over quietly. Never log request text, provider keys, or upstream URLs.
       }
