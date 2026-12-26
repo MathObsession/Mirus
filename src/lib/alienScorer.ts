@@ -61,8 +61,8 @@ type Candidate = { tokens: number[]; names: string[]; viabilityScore: number; co
 export async function generateAlienCombination(topic: string, primitiveCount: number, beta: number, avoidIds: string[]): Promise<LiveCombination | null> {
   const candidates: Candidate[] = [];
   const seenKeys = new Set<string>();
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const generated = await azureRequest<AzureGenerate>("/generate", { topic, tokens: primitiveCount + 2, greedy: false, temperature: 0.9 + attempt * 0.06, topk: 3 }, 25_000);
+  const batch = await azureRequest<{ sequences: AzureGenerate[] }>("/generate-batch", { topic, count: 24, tokens: primitiveCount + 2, temperature: 0.95, topk: 3 }, 90_000);
+  for (const generated of batch?.sequences ?? []) {
     if (!generated || !Array.isArray(generated.steps)) continue;
     const seen = new Set<number>();
     const tokens: number[] = [];

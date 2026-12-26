@@ -8,6 +8,7 @@ import type { Blueprint, ResearchReport } from "@/lib/types";
 import { applyLiveCombination, generateLiveBlueprint } from "@/lib/remoteScorer";
 import { generateCoherenceCombination } from "@/lib/azureModel";
 import { generateAlienCombination } from "@/lib/alienScorer";
+import { draftWithNim } from "@/lib/nimDraft";
 
 export const runtime = "nodejs";
 
@@ -79,15 +80,18 @@ export async function POST(request: NextRequest) {
   if (!selected) {
     return NextResponse.json({ error: "no_blueprint_meets_thresholds", message: "No generated idea clears viability >65 and blind-spot >70 for this topic yet. Try a different topic, primitive count, or exploration level." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
+  const avoidTitles = mockBlueprints.filter((item) => avoidIds.includes(item.id)).map((item) => item.title);
+  let draft = null;
+  try { draft = await draftWithNim(topic, selected, avoidTitles); } catch { /* Templates remain the fallback. */ }
   const source: ResearchReport["source"] = c1Passes ? "released-model-live" : alienPasses ? "alien-space" : azurePasses ? "azure-coherence" : "curated-fixtures";
-  const blueprint = sanitizeProductValue(applyProductDirection(selected, topic, null));
+  const blueprint = sanitizeProductValue(applyProductDirection(selected, topic, draft));
   const report: ResearchReport = {
     id: blueprint.id,
     topic,
     generatedAt: new Date().toISOString(),
     source,
     overview: blueprint.thesis,
-    overviewSource: alienPasses ? "TWO-TOWER AVAILABILITY SCORER" : azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
+    overviewSource: alienPasses ? "TWO-TOWER AVAILABILITY SCORER" : azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : draft ? "NVIDIA NIM PRODUCT DRAFT" : "LOCAL PRODUCT BRIEF",
     sections: buildSections(topic, blueprint).map((section) => ({
       ...section,
       body: sanitizeProductText(section.body),

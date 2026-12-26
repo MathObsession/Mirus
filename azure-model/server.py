@@ -172,30 +172,74 @@ def health():
             "max_seq_len": MAX_LEN}
 
 
+def _sample_steps(seed, req_tokens, greedy, temperature, topk):
+    """Sample one continuation from the coherence model. Caller holds LOCK."""
+    steps = []
+    ids = torch.tensor([seed], dtype=torch.long)
+    for _ in range(req_tokens):
+        logits = model(ids)[0, -1].clone()
+        logits[SPECIAL] = float("-inf")  # never emit BOS/EOS mid-sequence
+        probs = F.softmax(logits, dim=-1)
+        top_p, top_i = probs.topk(topk)
+        candidates = [{"token": int(i), "label": label(int(i)), "prob": float(p)}
+                      for p, i in zip(top_p.tolist(), top_i.tolist())]
+        if greedy:
+            nxt = int(top_i[0])
+        else:
+            nxt = int(torch.multinomial(
+                F.softmax(logits / temperature, dim=-1), 1))
+        steps.append({"token": nxt, "label": label(nxt), "candidates": candidates})
+        ids = torch.cat([ids, torch.tensor([[nxt]])], dim=1)
+    return [int(t) for t in ids[0].tolist()], steps
+
+
+def _top_topic_seeds(topic, n=3):
+    words = set(re.findall(r"[a-z0-9]{4,}", topic.lower()))
+    if not words:
+        return [[SPECIAL]]
+    scored = []
+    for tid, name in LABELS.items():
+        score = len(words & set(re.findall(r"[a-z0-9]{4,}", name.lower())))
+        if score:
+            scored.append((score, tid))
+    scored.sort(reverse=True)
+    seeds = [[SPECIAL, tid] for _, tid in scored[:n]]
+    return seeds or [[SPECIAL]]
+
+
 @app.post("/generate", dependencies=[Depends(check_key)])
 def generate(req: GenerateRequest):
     seed = valid_tokens(req.seed) or (seed_from_topic(req.topic) if req.topic else [SPECIAL])
     if len(seed) + req.tokens > MAX_LEN:
         raise HTTPException(status_code=422,
                             detail=f"seed + tokens exceeds max_seq_len={MAX_LEN}")
-    steps = []
     with torch.no_grad(), LOCK:
-        ids = torch.tensor([seed], dtype=torch.long)
-        for _ in range(req.tokens):
-            logits = model(ids)[0, -1].clone()
-            logits[SPECIAL] = float("-inf")  # never emit BOS/EOS mid-sequence
-            probs = F.softmax(logits, dim=-1)
-            top_p, top_i = probs.topk(req.topk)
-            candidates = [{"token": int(i), "label": label(int(i)), "prob": float(p)}
-                          for p, i in zip(top_p.tolist(), top_i.tolist())]
-            if req.greedy:
-                nxt = int(top_i[0])
-            else:
-                nxt = int(torch.multinomial(
-                    F.softmax(logits / req.temperature, dim=-1), 1))
-            steps.append({"token": nxt, "label": label(nxt), "candidates": candidates})
-            ids = torch.cat([ids, torch.tensor([[nxt]])], dim=1)
-    return {"sequence": [int(t) for t in ids[0].tolist()], "steps": steps}
+        sequence, steps = _sample_steps(seed, req.tokens, req.greedy, req.temperature, req.topk)
+    return {"sequence": sequence, "steps": steps}
+
+
+class GenerateBatchRequest(BaseModel):
+    seed: list[int] = Field(default_factory=list)
+    topic: str = ""
+    count: int = Field(default=24, ge=1, le=64)
+    tokens: int = Field(default=8, ge=1, le=64)
+    temperature: float = Field(default=0.95, gt=0, le=2)
+    topk: int = Field(default=3, ge=1, le=20)
+
+
+@app.post("/generate-batch", dependencies=[Depends(check_key)])
+def generate_batch(req: GenerateBatchRequest):
+    seeds = [valid_tokens(req.seed)] if valid_tokens(req.seed) else _top_topic_seeds(req.topic)
+    sequences = []
+    with torch.no_grad(), LOCK:
+        for i in range(req.count):
+            seed = seeds[i % len(seeds)]
+            n_tokens = min(req.tokens, MAX_LEN - len(seed))
+            if n_tokens < 1:
+                continue
+            sequence, steps = _sample_steps(seed, n_tokens, False, req.temperature, req.topk)
+            sequences.append({"sequence": sequence, "steps": steps})
+    return {"sequences": sequences}
 
 
 @app.post("/score", dependencies=[Depends(check_key)])

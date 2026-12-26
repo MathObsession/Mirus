@@ -5,6 +5,7 @@ import { buildEngineeringPrompt } from "@/lib/promptTemplate";
 import { sanitizeProductText, sanitizeProductValue } from "@/lib/productLanguage";
 import { isBlueprint, validatePostRequest } from "@/lib/requestSecurity";
 import { applyProductDirection } from "@/lib/productConcept";
+import { draftWithNim } from "@/lib/nimDraft";
 import { applyLiveCombination, scoreLiveSpark } from "@/lib/remoteScorer";
 
 export const runtime = "nodejs";
@@ -38,7 +39,9 @@ export async function POST(request: NextRequest) {
   if (!selected) {
     return NextResponse.json({ error: "no_blueprint_meets_thresholds", message: "No idea paired with this Custom Spark clears viability >65 and blind-spot >70 yet. Reword the spark or try another primitive count." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
-  const blueprint = { ...applyProductDirection(selected, customSpark, null), id: `${selected.id}-spark` };
+  let draft = null;
+  try { draft = await draftWithNim(customSpark, selected, []); } catch { /* Templates remain the fallback. */ }
+  const blueprint = { ...applyProductDirection(selected, customSpark, draft), id: `${selected.id}-spark` };
   const scores = ranked.filter((entry) => meetsBlueprintThresholds(entry.blueprint)).slice(0, 12).map(({ blueprint: item, topicMatch, combinedScore }) => ({
     id: item.id,
     title: item.title,
