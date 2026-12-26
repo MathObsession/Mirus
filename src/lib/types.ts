@@ -17,7 +17,7 @@ export type ResearchReport = {
   id: string;
   topic: string;
   generatedAt: string;
-  source: "released-model-bank" | "released-model-live" | "azure-coherence" | "curated-fixtures" | "local-model";
+  source: "released-model-bank" | "released-model-live" | "azure-coherence" | "alien-space" | "curated-fixtures" | "local-model";
   overview: string;
   overviewSource: string;
   sections: Array<{ title: string; body: string; bullets?: string[] }>;

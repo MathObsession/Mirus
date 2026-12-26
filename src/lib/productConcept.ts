@@ -2,9 +2,27 @@ import type { Blueprint } from "@/lib/types";
 import type { ProductIdeaDraft } from "@/lib/localOllama";
 import { classifyProductDomain } from "@/lib/ideaSelection";
 
+function looksLikeMechanisms(spark: string, blueprint: Blueprint) {
+  const text = spark.toLowerCase();
+  const names = [...blueprint.corePrimitives, ...blueprint.modularExtensions]
+    .map((item) => item.name.toLowerCase().split(/\s+/).slice(0, 4).join(" "));
+  const hits = names.filter((name) => name.length > 12 && text.includes(name)).length;
+  return hits >= 2 || (spark.length > 90 && /\b(integrating|by shifting|by employing|which evaluates|leveraging)\b/i.test(spark));
+}
+
+function topicTitle(spark: string) {
+  let text = spark.trim().replace(/^a practical web app for [^:]+:\s*/i, "");
+  text = text.split(/\s+for\s+(students|people|users|parents|teachers|developers|small|elderly|senior|high school)/i)[0];
+  const words = text.split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
+  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : "";
+}
+
 function fallbackTitle(spark: string, blueprint: Blueprint) {
   const text = spark.toLowerCase();
   const domain = classifyProductDomain(spark);
+  if (looksLikeMechanisms(spark, blueprint)) return blueprint.title;
+  const derived = topicTitle(spark);
+  if (derived.split(/\s+/).filter(Boolean).length >= 3) return derived.slice(0, 64);
   // A domain-matched seed already has a specific title; prefer it over canned
   // titles so repeated generations don't collapse onto one generic name.
   if (domain !== "general" && blueprint.productDomain === domain) return blueprint.title;
@@ -43,6 +61,7 @@ export function describeBlueprintBenefit(blueprint: Blueprint) {
 }
 
 function fallbackThesis(spark: string, blueprint: Blueprint) {
+  if (looksLikeMechanisms(spark, blueprint) && blueprint.thesis.trim().length > 40) return blueprint.thesis;
   const domain = classifyProductDomain(spark) === "general" ? blueprint.productDomain : classifyProductDomain(spark);
   const audience = domain === "healthcare" ? "people organizing their own appointments, notes, or care tasks"
     : domain === "mathematics" ? "students learning and practicing math"

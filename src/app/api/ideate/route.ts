@@ -7,6 +7,7 @@ import { validatePostRequest } from "@/lib/requestSecurity";
 import type { Blueprint, ResearchReport } from "@/lib/types";
 import { applyLiveCombination, generateLiveBlueprint } from "@/lib/remoteScorer";
 import { generateCoherenceCombination } from "@/lib/azureModel";
+import { generateAlienCombination } from "@/lib/alienScorer";
 
 export const runtime = "nodejs";
 
@@ -69,14 +70,16 @@ export async function POST(request: NextRequest) {
   const localSelected = passingLocal ?? ranked[0]?.blueprint ?? mockBlueprints.find((blueprint) => blueprint.primitiveCount === primitiveCount) ?? mockBlueprints[0];
   const c1Combination = await generateLiveBlueprint(topic, primitiveCount, beta, avoidIds);
   const c1Passes = Boolean(c1Combination && meetsScoreThresholds(c1Combination.viabilityScore, c1Combination.blindSpotScore) && !(c1Combination.id && avoidIds.includes(c1Combination.id)));
-  const azureCombination = c1Passes ? null : await generateCoherenceCombination(topic, primitiveCount, seedTokenIds.length ? seedTokenIds : undefined);
-  const azurePasses = Boolean(!c1Passes && azureCombination && meetsScoreThresholds(azureCombination.viabilityScore, azureCombination.blindSpotScore) && !(azureCombination.id && avoidIds.includes(azureCombination.id)));
-  const liveCombination = c1Passes ? c1Combination : azurePasses ? azureCombination : null;
+  const alienCombination = c1Passes ? null : await generateAlienCombination(topic, primitiveCount, beta, avoidIds);
+  const alienPasses = Boolean(!c1Passes && alienCombination && meetsScoreThresholds(alienCombination.viabilityScore, alienCombination.blindSpotScore) && !(alienCombination.id && avoidIds.includes(alienCombination.id)));
+  const azureCombination = c1Passes || alienPasses ? null : await generateCoherenceCombination(topic, primitiveCount, seedTokenIds.length ? seedTokenIds : undefined);
+  const azurePasses = Boolean(!c1Passes && !alienPasses && azureCombination && meetsScoreThresholds(azureCombination.viabilityScore, azureCombination.blindSpotScore) && !(azureCombination.id && avoidIds.includes(azureCombination.id)));
+  const liveCombination = c1Passes ? c1Combination : alienPasses ? alienCombination : azurePasses ? azureCombination : null;
   const selected = liveCombination ? applyLiveCombination(passingLocal ?? localSelected, liveCombination, topic) : passingLocal;
   if (!selected) {
     return NextResponse.json({ error: "no_blueprint_meets_thresholds", message: "No generated idea clears viability >65 and blind-spot >70 for this topic yet. Try a different topic, primitive count, or exploration level." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
-  const source: ResearchReport["source"] = c1Passes ? "released-model-live" : azurePasses ? "azure-coherence" : "curated-fixtures";
+  const source: ResearchReport["source"] = c1Passes ? "released-model-live" : alienPasses ? "alien-space" : azurePasses ? "azure-coherence" : "curated-fixtures";
   const blueprint = sanitizeProductValue(applyProductDirection(selected, topic, null));
   const report: ResearchReport = {
     id: blueprint.id,
@@ -84,7 +87,7 @@ export async function POST(request: NextRequest) {
     generatedAt: new Date().toISOString(),
     source,
     overview: blueprint.thesis,
-    overviewSource: azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
+    overviewSource: alienPasses ? "ALIEN SPACE OF SCIENCE" : azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
     sections: buildSections(topic, blueprint).map((section) => ({
       ...section,
       body: sanitizeProductText(section.body),

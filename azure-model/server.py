@@ -32,6 +32,14 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from alien_two_tower import TwoTowerAvailabilityModel
+except Exception:  # Alien scorer is optional; inference still works without it.
+    TwoTowerAvailabilityModel = None  # type: ignore
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel, Field
 
@@ -445,6 +453,64 @@ def _extract_logs(stdout_text: str, stderr_text: str, returncode: int) -> list[s
     return logs[-60:] or ["Sandbox action completed."]
 
 
+ALIEN_DIR = Path(os.environ.get("MIRUS_ALIEN_DIR", "/opt/alien-availability"))
+_alien_cache = {}
+_alien_lock = threading.Lock()
+
+
+def _alien_ready():
+    return TwoTowerAvailabilityModel is not None and (ALIEN_DIR / "model.pt").is_file() and (ALIEN_DIR / "author_embeddings.pt").is_file()
+
+
+def _load_alien():
+    if "model" not in _alien_cache:
+        with _alien_lock:
+            if "model" not in _alien_cache:
+                model = TwoTowerAvailabilityModel.load(str(ALIEN_DIR), device="cpu")
+                model.eval()
+                embeds = torch.load(ALIEN_DIR / "author_embeddings.pt", map_location="cpu", weights_only=True)
+                _alien_cache["model"] = model
+                _alien_cache["authors"] = embeds.float()
+    return _alien_cache["model"], _alien_cache["authors"]
+
+
+class AlienScoreRequest(BaseModel):
+    sets: list[list[int]] = Field(default_factory=list)
+
+
+@app.post("/alien/score", dependencies=[Depends(check_key)])
+def alien_score(req: AlienScoreRequest):
+    """Alien Space availability: median top-10 author cosine per atom set.
+
+    Returns availability (higher = more authors can realise the set) and
+    unavailability (its negative; higher = more alien/blind-spot).
+    """
+    if not _alien_ready():
+        raise HTTPException(status_code=503, detail="alien availability model not installed")
+    cleaned = []
+    for s in req.sets[:64]:
+        ids = sorted({int(x) for x in s if isinstance(x, int) and 0 <= int(x) <= 272})
+        if 3 <= len(ids) <= 7:
+            cleaned.append(ids)
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="no valid atom sets")
+    model, authors = _load_alien()
+    max_len = max(len(s) for s in cleaned)
+    padded = torch.full((len(cleaned), max_len), 273, dtype=torch.long)
+    mask = torch.zeros((len(cleaned), max_len), dtype=torch.long)
+    for i, s in enumerate(cleaned):
+        padded[i, :len(s)] = torch.tensor(s, dtype=torch.long)
+        mask[i, :len(s)] = 1
+    with torch.no_grad():
+        set_embeds = model.encode_sets(padded, mask)
+        sims = set_embeds @ authors.T
+        topk = sims.topk(min(10, sims.size(1)), dim=1).values
+        k = topk.size(1)
+        availability = topk[:, k // 2] if k % 2 == 1 else (topk[:, k // 2 - 1] + topk[:, k // 2]) / 2
+    values = [float(x) for x in availability.tolist()]
+    return {"availability": values, "unavailability": [-x for x in values], "count": len(cleaned)}
+
+
 def _extract_token_usage(stdout_text: str) -> int:
     total = 0
 
@@ -492,7 +558,8 @@ def sandbox_status():
     return {"running": _sandbox_running, "waiting": _sandbox_waiting,
             "maxConcurrent": SANDBOX_CONCURRENCY,
             "opencode": Path(binary).exists() or shutil.which(binary) is not None,
-            "routerConfigured": bool(ROUTER_API_KEY), "template": OPENCODE_TEMPLATE_DIR.is_dir()}
+            "routerConfigured": bool(ROUTER_API_KEY), "template": OPENCODE_TEMPLATE_DIR.is_dir(),
+            "alienReady": _alien_ready()}
 
 
 @app.post("/sandbox/run", dependencies=[Depends(check_key)])
