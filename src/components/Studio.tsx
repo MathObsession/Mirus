@@ -6,7 +6,6 @@ import { localProfileKey, readProfile } from "@/lib/localProfile";
 import { signOut } from "next-auth/react";
 import CreateProjectOverlay from "@/components/CreateProjectOverlay";
 import BlueprintCanvas from "@/components/BlueprintCanvas";
-import BlueprintChat from "@/components/BlueprintChat";
 import ComputeDrawer from "@/components/ComputeDrawer";
 import SandboxDrawer from "@/components/SandboxDrawer";
 import { mockBlueprints } from "@/data/mockBlueprints";
@@ -16,7 +15,7 @@ import type { Blueprint, ChatMessage, ComputeMode, HealthStatus, ProjectFile, Re
 import { byokHeaders, loadVault } from "@/lib/byokVault";
 import { useToast } from "@/components/ToastProvider";
 import { buildEngineeringPrompt } from "@/lib/promptTemplate";
-import { MdAdd, MdChat, MdChevronLeft, MdChevronRight, MdClose, MdDelete, MdDescription, MdLogout, MdTune } from "react-icons/md";
+import { MdAdd, MdChevronLeft, MdChevronRight, MdClose, MdDelete, MdDescription, MdLogout, MdTune } from "react-icons/md";
 
 const offlineHealth: HealthStatus = {
   scorerSource: "curated-fixtures",
@@ -66,7 +65,6 @@ export default function Studio() {
   const [computeOpen, setComputeOpen] = useState(false);
   const [sandboxOpen, setSandboxOpen] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
-  const [rightCollapsed, setRightCollapsed] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [newSketchOpen, setNewSketchOpen] = useState(false);
   const [newSketchName, setNewSketchName] = useState("");
@@ -184,10 +182,15 @@ export default function Studio() {
   }, [sketches, sketchesKey]);
 
   useEffect(() => {
+    if (!sketchesKey || activeSketchId || !sketches.length) return;
+    loadSketch(sketches[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sketchesKey, sketches, activeSketchId]);
+
+  useEffect(() => {
     if (window.innerWidth >= 1024) return;
     const frame = window.requestAnimationFrame(() => {
       setLeftCollapsed(true);
-      setRightCollapsed(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
@@ -196,7 +199,6 @@ export default function Studio() {
     if (window.innerWidth >= 1024) return;
     const frame = window.requestAnimationFrame(() => {
       setLeftCollapsed(true);
-      setRightCollapsed(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
@@ -383,7 +385,7 @@ export default function Studio() {
 
   // Light mode only — no theme toggle in the redesigned Studio.
 
-  return <div className="studio studio-redesign" style={{ display: "grid", gridTemplateColumns: `${leftCollapsed ? 44 : 264}px minmax(0,1fr) ${rightCollapsed ? 44 : 330}px`, height: "100dvh" }}>
+  return <div className="studio studio-redesign" style={{ display: "grid", gridTemplateColumns: `${leftCollapsed ? 44 : 264}px minmax(0,1fr)`, height: "100dvh" }}>
     {leftCollapsed ? (
       <div className="side-collapsed" aria-label="History sidebar collapsed">
         <button type="button" className="icon-button" aria-label="Expand history sidebar" onClick={() => setLeftCollapsed(false)}><MdChevronRight size={16} /></button>
@@ -420,28 +422,19 @@ export default function Studio() {
       </aside>
     )}
     <main data-mobile-pane={mobilePane}>
+      {sketchesKey && sketches.length === 0 && !activeSketchId ? (
+        <div className="sketch-empty">
+          <h1>Start sketching</h1>
+          <p className="rail-help">First the map, then the idea. Create a sketch to lay out the fields.</p>
+          <button type="button" className="primary-button" onClick={() => setNewSketchOpen(true)}><MdAdd size={15} /> Start a new sketch</button>
+        </div>
+      ) : activeSketchId ? (
       <BlueprintCanvas blueprint={blueprint} blueprints={rankedCandidates} beta={beta} files={contextFiles} pendingEdit={pendingEdit} isGenerating={generating} generated={generated} report={report} projectFocus={customSpark} promptText={promptText} isDraftingPrompt={draftingPrompt} isGeneratingReport={generatingIdea} onGenerateReport={() => void generateAppIdea()} onSelectBlueprint={chooseBlueprint} onCombinePins={combinePinnedConcepts} sessionKey={sketchSessionKey} resumeKey={sketchResumeKey} sketchType={sketches.find((item) => item.id === activeSketchId)?.type ?? "manual"} onGenerate={() => setCreateOpen(true)} onCopyPrompt={() => void copyPrompt()} onDraftPrompt={() => void draftPrompt()} onExport={() => void exportZip()} onSync={() => void syncLocal()} onOpenSandbox={() => setSandboxOpen(true)} onApplyEdit={() => { if (pendingEdit) applyEdit(pendingEdit); }} />
+      ) : null}
     </main>
-    {rightCollapsed ? (
-      <div className="side-collapsed right" aria-label="Controls sidebar collapsed">
-        <button type="button" className="icon-button" aria-label="Expand controls sidebar" onClick={() => setRightCollapsed(false)}><MdChevronLeft size={16} /></button>
-      </div>
-    ) : (
-      <aside className="side-right" aria-label="Controls and chat">
-        <div className="side-right-controls">
-          <button type="button" className="outline-button" onClick={() => setComputeOpen(true)}><MdTune size={14} /> Settings</button>
-          <p className="rail-help" style={{ marginTop: 8 }}>Search space, code mode, and your API key live in Settings.</p>
-        </div>
-        <div className="side-right-chat">
-          <BlueprintChat blueprint={blueprint} files={contextFiles} computeMode={computeMode} ollamaAvailable={health.ollamaAvailable} ollamaChatModel={health.ollamaChatModel} onEdit={setPendingEdit} />
-        </div>
-        <button type="button" className="side-collapse right-collapse" aria-label="Collapse controls sidebar" onClick={() => setRightCollapsed(true)}><MdChevronRight size={13} /></button>
-      </aside>
-    )}
     <nav className="mobile-bar" aria-label="Studio panels">
-      <button aria-current={mobilePane === "controls" ? "page" : undefined} onClick={() => setMobilePane("controls")}><MdTune size={16} /> Controls</button>
-      <button aria-current={mobilePane === "report" ? "page" : undefined} onClick={() => setMobilePane("report")}><MdDescription size={16} /> App idea</button>
-      <button aria-current={mobilePane === "chat" ? "page" : undefined} onClick={() => setMobilePane("chat")}><MdChat size={16} /> Chat</button>
+      <button aria-current={mobilePane === "report" ? "page" : undefined} onClick={() => setMobilePane("report")}><MdDescription size={16} /> Sketch</button>
+      <button onClick={() => setComputeOpen(true)}><MdTune size={16} /> Settings</button>
     </nav>
     {computeOpen && <ComputeDrawer health={health} mode={computeMode} quota={quota} primitiveCount={primitiveCount} beta={beta} onPrimitiveCount={(value) => { setPrimitiveCount(value); setSparkOverlay(null); setReport(null); resetProject(); }} onBeta={(value) => { setBeta(value); setReport(null); }} onMode={chooseMode} onClose={() => setComputeOpen(false)} />}
     {sandboxOpen && <SandboxDrawer files={contextFiles} onClose={() => setSandboxOpen(false)} onExport={() => void exportZip()} onSync={() => void syncLocal()} />}

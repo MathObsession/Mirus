@@ -716,7 +716,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .create-side { display: flex; flex-direction: column; min-height: 0; }
 .create-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-bottom: 1px solid var(--border-strong); }
 .create-commit { padding: 14px; display: flex; flex-direction: column; gap: 9px; }
-@media (max-width: 1023px) { .studio-redesign { grid-template-columns: 44px minmax(0,1fr) 44px !important; } .create-overlay-body { grid-template-columns: 1fr; } }
+@media (max-width: 1023px) { .studio-redesign { grid-template-columns: 44px minmax(0,1fr) !important; } .create-overlay-body { grid-template-columns: 1fr; } }
 .create-overlay-body.terminal-only { grid-template-columns: 1fr; }
 .create-overlay-body.terminal-only .create-files { display: none; }
 .create-overlay-body.terminal-only .create-side { display: none; }
@@ -729,6 +729,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .create-agent-view .create-terminal-pane { flex: 1; min-height: 300px; }
 .create-preview-view { min-height: 0; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
 .create-preview-view .create-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sketch-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+.sketch-empty h1 { font-family: var(--font-pixel); font-size: 30px; font-weight: 400; margin: 0; color: var(--text); }
 
 /* Chat flow: start bubble, streamed agent lines, idea card */
 .chat-start { min-height: 320px; display: flex; align-items: center; justify-content: center; padding: 24px; }
