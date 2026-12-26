@@ -27,7 +27,7 @@ const JARGON = /\b(attestation|causal graph|cognitive|consensus|cryptographic|di
  */
 export async function draftWithNim(topic: string, blueprint: Blueprint, avoidTitles: string[] = []): Promise<ProductIdeaDraft | null> {
   const config = nimConfig();
-  if (!config) return null;
+  if (!config) { console.warn("[nim] not configured"); return null; }
   const productBenefit = describeBlueprintBenefit(blueprint);
   const response = await fetch(`${config.baseUrl}/chat/completions`, {
     method: "POST",
@@ -51,11 +51,11 @@ export async function draftWithNim(topic: string, blueprint: Blueprint, avoidTit
     cache: "no-store",
     redirect: "error",
   });
-  if (!response.ok) return null;
+  if (!response.ok) { console.warn(`[nim] http ${response.status}`); return null; }
   const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
   const raw = (data.choices?.[0]?.message?.content ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   let parsed: { title?: unknown; thesis?: unknown };
-  try { parsed = JSON.parse(raw) as { title?: unknown; thesis?: unknown }; } catch { return null; }
+  try { parsed = JSON.parse(raw) as { title?: unknown; thesis?: unknown }; } catch { console.warn("[nim] parse failed", { rawLength: raw.length }); return null; }
   if (typeof parsed.title !== "string" || typeof parsed.thesis !== "string") return null;
   const title = sanitizeProductText(parsed.title.trim()).replace(/[\r\n\t]+/g, " ").slice(0, 72);
   let thesis = sanitizeProductText(parsed.thesis.trim().replace(/[\r\n\t]+/g, " ")).slice(0, 520);
@@ -73,7 +73,24 @@ export async function draftWithNim(topic: string, blueprint: Blueprint, avoidTit
   const titleTokens = titleWords.map((word) => word.toLowerCase().replace(/[^a-z0-9-]/g, "")).filter((word) => word.length >= 4 && !genericTitleWords.has(word));
   const topicTokens = new Set(topic.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
   const blueprintTokens = new Set(blueprint.title.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
-  const hasSpecificTitleToken = titleTokens.some((word) => topicTokens.has(word) || blueprintTokens.has(word));
-  if (title.length < 4 || titleWords.length < 2 || titleWords.length > 10 || thesis.length < 35 || thesis.split(/\s+/).length < 16 || JARGON.test(ideaText) || namesMechanisms || addsUnaskedAI || !hasSpecificTitleToken || domainMatches && !domainMatches.test(ideaText)) return null;
+  const domainSynonyms: Record<string, string[]> = {
+    healthcare: ["medication", "medicine", "dose", "dosage", "pill", "prescription", "prescriptions", "reminder", "reminders", "schedule", "appointment", "clinic", "patient", "patients", "care", "wellness", "therapy"],
+    mathematics: ["math", "mathematics", "algebra", "geometry", "calculus", "fraction", "fractions", "equation", "equations", "formula", "formulas", "homework", "student", "students", "practice", "problem", "problems", "tutor"],
+    "developer-tools": ["code", "coding", "developer", "developers", "api", "software", "bug", "debug", "build", "deploy", "test", "tests", "contract", "drift", "service", "services"],
+    finance: ["budget", "expense", "expenses", "spending", "saving", "savings", "money", "finance", "invoice", "payment", "payments"],
+    cybersecurity: ["account", "accounts", "password", "security", "privacy", "access", "login", "threat", "risk"],
+    logistics: ["delivery", "deliveries", "package", "packages", "shipment", "inventory", "stock", "route", "routes"],
+  };
+  const domainTokens = new Set(domainSynonyms[domain] ?? []);
+  const hasSpecificTitleToken = titleTokens.some((word) => topicTokens.has(word) || blueprintTokens.has(word) || domainTokens.has(word));
+  const invalid = title.length < 4 || titleWords.length < 2 || titleWords.length > 10 || thesis.length < 35 || thesis.split(/\s+/).length < 16 || JARGON.test(ideaText) || namesMechanisms || addsUnaskedAI || !hasSpecificTitleToken || domainMatches && !domainMatches.test(ideaText);
+  if (invalid) {
+    console.warn("[nim] validation failed", {
+      titleLength: title.length, titleWords: titleWords.length, thesisWords: thesis.split(/\s+/).length,
+      jargon: JARGON.test(ideaText), namesMechanisms, addsUnaskedAI, hasSpecificTitleToken,
+      domainOk: !domainMatches || domainMatches.test(ideaText),
+    });
+    return null;
+  }
   return { title, thesis };
 }
