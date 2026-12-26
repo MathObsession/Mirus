@@ -51,6 +51,7 @@ export default function Studio() {
   const [pairedSparkText, setPairedSparkText] = useState("");
   const [report, setReport] = useState<ResearchReport | null>(null);
   const [draftedPrompt, setDraftedPrompt] = useState<string | null>(null);
+  const [draftedForId, setDraftedForId] = useState<string | null>(null);
   const [draftingPrompt, setDraftingPrompt] = useState(false);
   const [recentIdeaIds, setRecentIdeaIds] = useState<string[]>([]);
   const [generatingIdea, setGeneratingIdea] = useState(false);
@@ -159,7 +160,7 @@ export default function Studio() {
     setFiles([]);
     setGenerated(false);
     setPendingEdit(undefined);
-    setDraftedPrompt(null);
+    setDraftedPrompt(null); setDraftedForId(null);
     setPairedSparkText("");
   }
 
@@ -236,7 +237,7 @@ export default function Studio() {
     setFiles(record.files);
     setGenerated(record.files.length > 0);
     setPendingEdit(undefined);
-    setDraftedPrompt(null);
+    setDraftedPrompt(null); setDraftedForId(null);
     setCustomSpark(record.spark);
     setPairedSparkText(record.spark);
     setActiveSketchId(record.id);
@@ -344,9 +345,17 @@ export default function Studio() {
       const value = await response.json() as { prompt?: string; source?: string };
       if (!response.ok || !value.prompt) throw new Error("Could not prepare the build brief");
       setDraftedPrompt(value.prompt);
-      notify(value.source === "gateway" ? "C1 BLOOM BUILD BRIEF READY" : "LOCAL BUILD BRIEF READY");
-    } catch { setDraftedPrompt(buildEngineeringPrompt(blueprint, sparkPaired ? customSpark : "")); notify("LOCAL BUILD BRIEF READY"); }
+      setDraftedForId(blueprint.id);
+      notify(value.source === "nvidia-nim" ? "QWEN BUILD PROMPT READY" : "LOCAL BUILD BRIEF READY");
+    } catch { setDraftedPrompt(buildEngineeringPrompt(blueprint, sparkPaired ? customSpark : "")); setDraftedForId(blueprint.id); notify("LOCAL BUILD BRIEF READY"); }
     finally { setDraftingPrompt(false); }
+  }
+
+  async function openSandboxWithPrompt() {
+    if (!draftedPrompt || draftedForId !== blueprint.id) {
+      await draftPrompt();
+    }
+    setCreateOpen(true);
   }
 
   async function exportZip() {
@@ -438,7 +447,7 @@ export default function Studio() {
           <button type="button" className="primary-button" onClick={() => setNewSketchOpen(true)}><MdAdd size={15} /> Start a new sketch</button>
         </div>
       ) : activeSketchId ? (
-      <BlueprintCanvas blueprint={blueprint} blueprints={rankedCandidates} beta={beta} files={contextFiles} pendingEdit={pendingEdit} isGenerating={generating} generated={generated} report={report} projectFocus={customSpark} promptText={promptText} isDraftingPrompt={draftingPrompt} isGeneratingReport={generatingIdea} onGenerateReport={() => void generateAppIdea()} onSelectBlueprint={chooseBlueprint} onCombinePins={combinePinnedConcepts} sessionKey={sketchSessionKey} resumeKey={sketchResumeKey} sketchType={sketches.find((item) => item.id === activeSketchId)?.type ?? "manual"} onGenerate={() => setCreateOpen(true)} onCopyPrompt={() => void copyPrompt()} onDraftPrompt={() => void draftPrompt()} onExport={() => void exportZip()} onSync={() => void syncLocal()} onOpenSandbox={() => setSandboxOpen(true)} onApplyEdit={() => { if (pendingEdit) applyEdit(pendingEdit); }} />
+      <BlueprintCanvas blueprint={blueprint} blueprints={rankedCandidates} beta={beta} files={contextFiles} pendingEdit={pendingEdit} isGenerating={generating} generated={generated} report={report} projectFocus={customSpark} promptText={promptText} isDraftingPrompt={draftingPrompt} isGeneratingReport={generatingIdea} onGenerateReport={() => void generateAppIdea()} onSelectBlueprint={chooseBlueprint} onCombinePins={combinePinnedConcepts} sessionKey={sketchSessionKey} resumeKey={sketchResumeKey} sketchType={sketches.find((item) => item.id === activeSketchId)?.type ?? "manual"} onGenerate={() => void openSandboxWithPrompt()} onCopyPrompt={() => void copyPrompt()} onDraftPrompt={() => void draftPrompt()} onExport={() => void exportZip()} onSync={() => void syncLocal()} onOpenSandbox={() => setSandboxOpen(true)} onApplyEdit={() => { if (pendingEdit) applyEdit(pendingEdit); }} />
       ) : null}
     </main>
     <nav className="mobile-bar" aria-label="Studio panels">

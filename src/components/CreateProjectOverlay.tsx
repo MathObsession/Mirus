@@ -222,33 +222,26 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, on
           </div>
         ) : (
           <div className="create-preview-view">
-            <section className="create-preview" aria-label="Project preview">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <div className="drawer-section-title" style={{ margin: 0 }}>Preview</div>
-                <button type="button" className="outline-button" onClick={() => void runPreview()} disabled={busy !== null}>{busy === "preview" ? "Refreshing…" : "Refresh preview"}</button>
-              </div>
+            <div className="create-preview-frame">
               {previewHtml ? (
-                <iframe title="Project preview" sandbox="allow-scripts" srcDoc={previewHtml} style={{ flex: 1, minHeight: 300, width: "100%", border: "1px solid var(--border-strong)", borderRadius: 12, background: "#ffffff" }} />
+                <iframe title="Project preview" sandbox="allow-scripts" srcDoc={previewHtml} />
               ) : (
-                <p className="rail-help" style={{ margin: 0 }}>Nothing to preview yet. Let the agent finish building in the Agent tab, then refresh — web apps render here, Python GUI apps show a live screenshot, and local/CLI apps show their terminal output.</p>
+                <div className="create-preview-empty"><p className="rail-help" style={{ margin: 0 }}>Nothing to preview yet. Let the agent finish building in the Agent tab, then refresh — web apps render here, Python GUI apps show a live screenshot, and local/CLI apps show their terminal output.</p></div>
               )}
-            </section>
-            {result && <p className="rail-help" style={{ margin: 0 }} role="status">{result}</p>}
-            <section className="create-commit" aria-label="Ship it">
-              <div className="drawer-section-title">Commit to GitHub</div>
+              <button type="button" className="outline-button create-preview-refresh" onClick={() => void runPreview()} disabled={busy !== null}>{busy === "preview" ? "Refreshing…" : "Refresh preview"}</button>
+            </div>
+            {result && <p className="rail-help create-preview-result" role="status">{result}</p>}
+            <div className="create-commit-bar">
               <input
                 className="spark-input"
                 value={repo}
                 onChange={(event) => setRepo(event.target.value)}
-                placeholder="owner/repo"
+                placeholder="owner/repo — commit with your GitHub sign-in"
                 aria-label="GitHub repository (owner/repo)"
                 autoComplete="off"
               />
-              <div className="create-actions">
-                <button type="button" className="primary-button" onClick={() => void commitGithub()} disabled={busy !== null || !draftFiles.length}>{busy === "commit" ? "Committing…" : "Commit to GitHub"}</button>
-              </div>
-              <p className="rail-help" style={{ margin: 0 }}>Commits use your GitHub sign-in (repo access). Sign out and back in once if GitHub asks again.</p>
-            </section>
+              <button type="button" className="primary-button" onClick={() => void commitGithub()} disabled={busy !== null || !draftFiles.length}>{busy === "commit" ? "Committing…" : "Commit to GitHub"}</button>
+            </div>
           </div>
         )}
       </div>

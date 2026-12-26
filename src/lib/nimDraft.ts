@@ -94,3 +94,45 @@ export async function draftWithNim(topic: string, blueprint: Blueprint, avoidTit
   }
   return { title, thesis };
 }
+
+/**
+ * Ask Qwen (via NIM) to write the actual build prompt for the coding agent
+ * from just the project idea — instead of a hardcoded template. Returns
+ * plain-text prompt or null (callers fall back to the template).
+ */
+export async function writeBuildPromptWithNim(topic: string, blueprint: Blueprint): Promise<string | null> {
+  const config = nimConfig();
+  if (!config) return null;
+  const benefit = describeBlueprintBenefit(blueprint);
+  const mechanisms = [...blueprint.corePrimitives, ...blueprint.modularExtensions].slice(0, 5).map((item) => `- ${item.name}: ${item.description.slice(0, 140)}`).join("\n");
+  const response = await fetch(`${config.baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: config.model,
+      temperature: 0.45,
+      max_tokens: 1200,
+      messages: [
+        {
+          role: "system",
+          content: "You write build prompts for an autonomous coding agent from a project idea. Output ONE complete build prompt (250-400 words, plain text, no JSON/fences/preamble) covering: concept + target user, core flow step by step, screens/features, data approach (localStorage/local files/small backend only if needed), simplest runnable stack (static web, full-stack API, local CLI/desktop, or Python GUI Tkinter/Pygame/Matplotlib), and hard rules: small file writes (under ~150 lines per call), run ./mirus-preview before finishing web/GUI apps, never delete files, only this assigned project, synthetic health data only.",
+        },
+        {
+          role: "user",
+          content: `Project idea: ${blueprint.title}\nWhat it does: ${blueprint.thesis}\nUser request: ${topic}\nUseful feature from its mechanisms: ${benefit}\nMechanisms:\n${mechanisms}\n\nWrite the build prompt now.`,
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(120_000),
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) { console.warn(`[nim] build-prompt http ${response.status}`); return null; }
+  const data = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
+  const prompt = (data.choices?.[0]?.message?.content ?? "").trim().replace(/^```(?:text|markdown)?\s*/i, "").replace(/\s*```$/, "").trim();
+  if (prompt.length < 300 || prompt.length > 7000 || !/preview/i.test(prompt)) {
+    console.warn("[nim] build-prompt rejected", { length: prompt.length });
+    return null;
+  }
+  return prompt;
+}

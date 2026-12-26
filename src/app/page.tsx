@@ -87,6 +87,7 @@ export default function LandingPage() {
             <AsciiField className="hero-ascii" />
             <div className="hero-center">
               <h1 id="hero-title" className="hero-title">Invent where nobody is looking</h1>
+              <p className="hero-tagline">Most AI tools give you the most probable answer. Mirus looks into the gaps around them to help you find something new.</p>
               <div className="hero-actions">
                 <Link className="cta-primary" href="/studio">
                   Open the Studio <MdArrowForward size={16} aria-hidden="true" />
