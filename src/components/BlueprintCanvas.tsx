@@ -381,7 +381,6 @@ export default function BlueprintCanvas(props: Props) {
         <AgentLine key={`idea-${nonce}`} text={ideaIntroText} />
         <article className="idea-card" aria-label="Generated idea">
           <h2 className="idea-card-title">{props.blueprint.title}</h2>
-          <p className="idea-card-thesis">{props.blueprint.thesis}</p>
         </article>
         <div className="chat-question">
           <AgentLine key={`sandbox-${nonce}`} text={askSandboxText} />

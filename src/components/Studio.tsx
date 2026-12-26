@@ -73,6 +73,7 @@ export default function Studio() {
   const [sketchesKey, setSketchesKey] = useState<string | null>(null);
   const [activeSketchId, setActiveSketchId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [sketchSessionKey, setSketchSessionKey] = useState(0);
   const [sketchResumeKey, setSketchResumeKey] = useState(0);
   const pendingSketchRef = useRef<{ id: string; name: string; type: "auto" | "manual" } | null>(null);
@@ -389,6 +390,7 @@ export default function Studio() {
     {leftCollapsed ? (
       <div className="side-collapsed" aria-label="History sidebar collapsed">
         <button type="button" className="icon-button" aria-label="Expand history sidebar" onClick={() => setLeftCollapsed(false)}><MdChevronRight size={16} /></button>
+        <button type="button" className="icon-button" aria-label="Settings" onClick={() => setComputeOpen(true)}><MdTune size={16} /></button>
         <button type="button" className="icon-button" aria-label="New sketch" onClick={() => setNewSketchOpen(true)}><MdAdd size={16} /></button>
       </div>
     ) : (
@@ -416,7 +418,14 @@ export default function Studio() {
         </div>
         <div className="side-footer">
           <button type="button" className="signout-button" onClick={() => setComputeOpen(true)}><MdTune size={15} /> Settings</button>
-          <button type="button" className="signout-button" onClick={() => void signOut({ callbackUrl: "/" })}><MdLogout size={15} /> Sign out</button>
+          {confirmSignOut ? (
+            <span style={{ display: "flex", gap: 4, alignItems: "center", justifyContent: "center" }}>
+              <button type="button" className="text-button" aria-label="Confirm sign out" onClick={() => void signOut({ callbackUrl: "/" })}>Sign out?</button>
+              <button type="button" className="icon-button" aria-label="Cancel sign out" onClick={() => setConfirmSignOut(false)}><MdClose size={14} /></button>
+            </span>
+          ) : (
+            <button type="button" className="signout-button" onClick={() => setConfirmSignOut(true)}><MdLogout size={15} /> Sign out</button>
+          )}
         </div>
         <button type="button" className="side-collapse" aria-label="Collapse history sidebar" onClick={() => setLeftCollapsed(true)}><MdChevronLeft size={13} /></button>
       </aside>
