@@ -3,7 +3,7 @@
 export type VaultSettings = { provider: string; apiKey: string; model: string; baseUrl: string };
 const key = "mirus.byok.v1";
 export const providerPresets = [
-  { id: "opencode", name: "OpenCode Zen (free models)", baseUrl: "https://opencode.ai/inference/openai/v1", model: "muse-ember-1.1-free" },
+  { id: "opencode", name: "OpenCode Zen (free models)", baseUrl: "https://opencode.ai/inference/openai/v1", model: "deepseek-v4.1-flash-free" },
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-5.5" },
   { id: "anthropic", name: "Anthropic", baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-5-6" },
   { id: "gemini", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.8-flash" },
