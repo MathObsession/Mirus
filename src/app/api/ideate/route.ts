@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
     generatedAt: new Date().toISOString(),
     source,
     overview: blueprint.thesis,
-    overviewSource: alienPasses ? "ALIEN SPACE OF SCIENCE" : azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
+    overviewSource: alienPasses ? "TWO-TOWER AVAILABILITY SCORER" : azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
     sections: buildSections(topic, blueprint).map((section) => ({
       ...section,
       body: sanitizeProductText(section.body),

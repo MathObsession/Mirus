@@ -61,7 +61,7 @@ type Candidate = { tokens: number[]; names: string[]; viabilityScore: number; co
 export async function generateAlienCombination(topic: string, primitiveCount: number, beta: number, avoidIds: string[]): Promise<LiveCombination | null> {
   const candidates: Candidate[] = [];
   const seenKeys = new Set<string>();
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
     const generated = await azureRequest<AzureGenerate>("/generate", { topic, tokens: primitiveCount + 2, greedy: false, temperature: 0.9 + attempt * 0.06, topk: 3 }, 25_000);
     if (!generated || !Array.isArray(generated.steps)) continue;
     const seen = new Set<number>();
@@ -98,13 +98,23 @@ export async function generateAlienCombination(topic: string, primitiveCount: nu
   const coherences = candidates.map((candidate) => candidate.coherence);
   const zCoherence = zScores(coherences);
   const zUnavailability = zScores(unavailability);
+  const stopWords = new Set(["with", "from", "that", "this", "tool", "tools", "make", "build", "help", "helps", "users", "user"]);
+  const topicTokens = new Set(topic.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+  for (const word of stopWords) topicTokens.delete(word);
+  const relevances = candidates.map((candidate) => {
+    const atomTokens = new Set(candidate.names.join(" ").toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+    let hits = 0;
+    for (const token of topicTokens) if (atomTokens.has(token)) hits += 1;
+    return topicTokens.size ? hits / Math.sqrt(topicTokens.size) : 0;
+  });
+  const zRelevance = zScores(relevances);
   // Alien fusion is pool-relative: rank candidates by (1-beta)*z(coherence)
   // + beta*z(unavailability) over the sampled pool, then map the winner's
   // pool percentiles onto the shared 0-100 score scale.
   let bestIndex = 0;
   let bestFusion = -Infinity;
   for (let index = 0; index < candidates.length; index += 1) {
-    const fusion = (1 - beta) * zCoherence[index] + beta * zUnavailability[index];
+    const fusion = (1 - beta) * zCoherence[index] + beta * zUnavailability[index] + 0.75 * zRelevance[index];
     if (fusion > bestFusion) {
       bestFusion = fusion;
       bestIndex = index;
