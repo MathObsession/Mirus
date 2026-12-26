@@ -21,10 +21,10 @@ export async function POST(request: NextRequest) {
   }
   const email = (await auth().catch(() => null))?.user?.email;
   const account = accountKey(email, body.sessionId);
-  if (isSuspended(account) || isSuspended(accountKey(null, body.sessionId))) {
+  if (await isSuspended(account) || await isSuspended(accountKey(null, body.sessionId))) {
     return NextResponse.json({ error: "account_suspended", message: "This account was suspended after a prohibited terminal action. Sandbox access is disabled." }, { status: 403 });
   }
-  const usage = usageStatus(account);
+  const usage = await usageStatus(account);
   if (usage.tokensRemaining <= 0) {
     return NextResponse.json({ error: "token_limit", message: `Daily token allowance reached (${usage.tokensUsedToday.toLocaleString()} / ${usage.tokenLimit.toLocaleString()}).` }, { status: 429 });
   }

@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request", message: "A valid sandbox session is required." }, { status: 400 });
   }
   const email = (await auth().catch(() => null))?.user?.email;
-  suspendAccount(accountKey(email, body.sessionId));
-  suspendAccount(accountKey(null, body.sessionId));
+  await suspendAccount(accountKey(email, body.sessionId));
+  await suspendAccount(accountKey(null, body.sessionId));
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -14,14 +14,14 @@ export async function POST(request: NextRequest) {
   }
   const email = (await auth().catch(() => null))?.user?.email;
   const account = accountKey(email, body.sessionId);
-  if (isSuspended(account)) {
+  if (await isSuspended(account)) {
     return NextResponse.json({ error: "account_suspended", message: "This account was suspended after a prohibited terminal action." }, { status: 403 });
   }
   const id = `${account}:${body.sessionId}`;
   if (body.phase === "close") {
-    const usage = heartbeat(account, id);
-    endHeartbeat(id);
+    const usage = await heartbeat(account, id);
+    await endHeartbeat(id);
     return NextResponse.json({ ok: true, usage }, { headers: { "Cache-Control": "no-store" } });
   }
-  return NextResponse.json({ ok: true, usage: heartbeat(account, id) }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ ok: true, usage: await heartbeat(account, id) }, { headers: { "Cache-Control": "no-store" } });
 }

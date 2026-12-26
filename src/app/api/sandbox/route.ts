@@ -30,10 +30,10 @@ export async function POST(request: NextRequest) {
 
   const email = (await auth().catch(() => null))?.user?.email;
   const account = accountKey(email, body.sessionId);
-  if (isSuspended(account)) {
+  if (await isSuspended(account)) {
     return NextResponse.json({ error: "account_suspended", message: "This account was suspended after a prohibited terminal action. Sandbox access is disabled." }, { status: 403, headers: { "Cache-Control": "no-store" } });
   }
-  const before = usageStatus(account);
+  const before = await usageStatus(account);
   if (before.tokensRemaining <= 0) {
     return NextResponse.json({ error: "token_limit", message: `Daily token allowance reached (${before.tokensUsedToday.toLocaleString()} / ${before.tokenLimit.toLocaleString()}). The allowance doubles in the last hour before UTC midnight.` }, { status: 429, headers: { "Cache-Control": "no-store" } });
   }
@@ -49,13 +49,13 @@ export async function POST(request: NextRequest) {
   if (azureSandboxConfigured()) {
     try {
       const result = await runSandboxAction(action, body.sessionId, files, typeof body.prompt === "string" && body.prompt.trim() ? body.prompt.trim().slice(0, 2000) : undefined, byok);
-      recordTokens(account, result.tokensUsed);
-      recordSandboxSeconds(account, result.elapsedSeconds);
-      return NextResponse.json({ ...result, usage: usageStatus(account) }, { headers: { "Cache-Control": "no-store" } });
+      await recordTokens(account, result.tokensUsed);
+      await recordSandboxSeconds(account, result.elapsedSeconds);
+      return NextResponse.json({ ...result, usage: await usageStatus(account) }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message.includes("account_suspended")) {
-        suspendAccount(account);
+        await suspendAccount(account);
         return NextResponse.json({ error: "account_suspended", message: "This account was suspended after a prohibited terminal action. Sandbox access is disabled." }, { status: 403, headers: { "Cache-Control": "no-store" } });
       }
       const fallback = sandboxErrorResponse(error);

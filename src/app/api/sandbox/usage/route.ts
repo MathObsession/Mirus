@@ -9,5 +9,5 @@ export async function GET(request: NextRequest) {
   const sessionId = sessionIdParam && /^[a-zA-Z0-9_-]{4,32}$/.test(sessionIdParam) ? sessionIdParam : undefined;
   const email = (await auth().catch(() => null))?.user?.email;
   const account = accountKey(email, sessionId);
-  return NextResponse.json(usageStatus(account), { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(await usageStatus(account), { headers: { "Cache-Control": "no-store" } });
 }

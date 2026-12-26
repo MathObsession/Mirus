@@ -41,6 +41,7 @@ except Exception:  # Alien scorer is optional; inference still works without it.
     TwoTowerAvailabilityModel = None  # type: ignore
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 SPECIAL = 273
@@ -553,6 +554,86 @@ def alien_score(req: AlienScoreRequest):
         availability = topk[:, k // 2] if k % 2 == 1 else (topk[:, k // 2 - 1] + topk[:, k // 2]) / 2
     values = [float(x) for x in availability.tolist()]
     return {"availability": values, "unavailability": [-x for x in values], "count": len(cleaned)}
+
+
+_ROUTER_HOSTS = [h.strip() for h in os.environ.get("MIRUS_ROUTER_HOSTS", "https://mirus-ai.vercel.app,https://mirus.deployxa.online").split(",") if h.strip()]
+
+
+def _router_try(host, method, path, body, accept):
+    conn = http.client.HTTPSConnection(host.removeprefix("https://"), 443, timeout=30)
+    headers = {"Authorization": f"Bearer {ROUTER_API_KEY}", "Accept": accept}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    conn.request(method, path, body=body, headers=headers)
+    return conn.getresponse(), conn
+
+
+def _router_authorized(request: Request) -> bool:
+    auth = request.headers.get("authorization", "")
+    supplied = auth[7:] if auth.lower().startswith("bearer ") else ""
+    return bool(ROUTER_API_KEY) and hmac.compare_digest(supplied, ROUTER_API_KEY)
+
+
+@app.post("/v1/chat/completions")
+async def router_proxy_chat(request: Request):
+    """Failover proxy to the public Mirus routers (Vercel primary, Deployxa
+    secondary). Sandbox agents point here so model calls survive either
+    deployment going down. Authenticated with the shared router key."""
+    if not _router_authorized(request):
+        return Response(content='{"error":{"message":"Unauthorized","type":"authentication_error"}}', status_code=401, media_type="application/json")
+    body = await request.body()
+    if len(body) > 2_000_000:
+        return Response(content='{"error":{"message":"Request too large","type":"invalid_request_error"}}', status_code=413, media_type="application/json")
+    accept = request.headers.get("accept", "text/event-stream")
+    for host in _ROUTER_HOSTS:
+        try:
+            resp, conn = await asyncio.to_thread(_router_try, host, "POST", "/api/v1/chat/completions", body, accept)
+        except Exception:
+            continue
+        if resp.status >= 500:
+            try:
+                resp.read()
+            except Exception:
+                pass
+            conn.close()
+            continue
+
+        def gen(resp=resp, conn=conn):
+            try:
+                while True:
+                    chunk = resp.read1(8192)
+                    if not chunk:
+                        break
+                    yield chunk
+            except Exception:
+                pass
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+        return StreamingResponse(gen(), status_code=resp.status, media_type=resp.getheader("Content-Type") or "application/json", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    return Response(content='{"error":{"message":"All routers unavailable","type":"server_error"}}', status_code=502, media_type="application/json")
+
+
+@app.get("/v1/models")
+async def router_proxy_models(request: Request):
+    if not _router_authorized(request):
+        return Response(content='{"error":{"message":"Unauthorized","type":"authentication_error"}}', status_code=401, media_type="application/json")
+    for host in _ROUTER_HOSTS:
+        try:
+            resp, conn = await asyncio.to_thread(_router_try, host, "GET", "/api/v1/models", None, "application/json")
+            data = resp.read()
+            status = resp.status
+            ctype = resp.getheader("Content-Type") or "application/json"
+            conn.close()
+        except Exception:
+            continue
+        if status >= 500:
+            continue
+        return Response(content=data, status_code=status, media_type=ctype)
+    return Response(content='{"error":{"message":"All routers unavailable","type":"server_error"}}', status_code=502, media_type="application/json")
 
 
 def _extract_token_usage(stdout_text: str) -> int:

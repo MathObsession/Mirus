@@ -7,7 +7,7 @@
       "env": ["MIRUS_ROUTER_API_KEY"],
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "baseURL": "https://mirus.deployxa.online/api/v1"
+        "baseURL": "http://127.0.0.1:8000/v1"
       },
       "models": {
         "auto": {
