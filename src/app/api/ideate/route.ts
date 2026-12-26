@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { mockBlueprints } from "@/data/mockBlueprints";
 import { meetsBlueprintThresholds, meetsScoreThresholds, rankLocalBlueprints } from "@/lib/ideaSelection";
 import { sanitizeProductText, sanitizeProductValue } from "@/lib/productLanguage";
-import { draftProductIdea } from "@/lib/localOllama";
 import { applyProductDirection } from "@/lib/productConcept";
 import { validatePostRequest } from "@/lib/requestSecurity";
 import type { Blueprint, ResearchReport } from "@/lib/types";
@@ -77,18 +76,15 @@ export async function POST(request: NextRequest) {
   if (!selected) {
     return NextResponse.json({ error: "no_blueprint_meets_thresholds", message: "No generated idea clears viability >65 and blind-spot >70 for this topic yet. Try a different topic, primitive count, or exploration level." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
-  const avoidTitles = mockBlueprints.filter((blueprint) => avoidIds.includes(blueprint.id)).map((blueprint) => blueprint.title);
-  let draft = null;
-  try { draft = await draftProductIdea(topic, selected, avoidTitles); } catch { /* Use the local product brief if Ollama is unavailable or times out. */ }
-  const source: ResearchReport["source"] = c1Passes ? "released-model-live" : azurePasses ? "azure-coherence" : draft ? "local-model" : "curated-fixtures";
-  const blueprint = sanitizeProductValue(applyProductDirection(selected, topic, draft));
+  const source: ResearchReport["source"] = c1Passes ? "released-model-live" : azurePasses ? "azure-coherence" : "curated-fixtures";
+  const blueprint = sanitizeProductValue(applyProductDirection(selected, topic, null));
   const report: ResearchReport = {
     id: blueprint.id,
     topic,
     generatedAt: new Date().toISOString(),
     source,
     overview: blueprint.thesis,
-    overviewSource: draft ? "MODEL DRAFT" : azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
+    overviewSource: azurePasses ? "AZURE COHERENCE MODEL" : liveCombination ? "C1 BLOOM LIVE SCORER" : "LOCAL PRODUCT BRIEF",
     sections: buildSections(topic, blueprint).map((section) => ({
       ...section,
       body: sanitizeProductText(section.body),

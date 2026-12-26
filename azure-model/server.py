@@ -13,6 +13,8 @@ import asyncio
 import fcntl
 import hashlib
 import hmac
+import base64
+import html as html_lib
 import http.client
 import json
 import math
@@ -220,6 +222,15 @@ class SandboxRunRequest(BaseModel):
     action: str
     prompt: str = ""
     files: list[SandboxFileIn] = Field(default_factory=list)
+    byokBaseUrl: str = ""
+    byokModel: str = ""
+    byokApiKey: str = ""
+
+
+class ByokConfigRequest(BaseModel):
+    baseUrl: str = ""
+    model: str = ""
+    apiKey: str = ""
 
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{4,32}$")
@@ -229,6 +240,117 @@ _ACTION_PROMPTS = {
     "build": "Build or type-check this project and fix any build errors with minimal changes. Keep the existing structure and stack.",
     "test": "Run the project's available tests and checks, and fix straightforward failures with minimal changes. If there are no tests, verify the main entry point and report that.",
 }
+
+_SUSPENDED_FILE = SANDBOX_ROOT / ".suspended-sessions.json"
+
+
+def _load_suspended():
+    try:
+        data = json.loads(_SUSPENDED_FILE.read_text(encoding="utf-8"))
+        return set(data) if isinstance(data, list) else set()
+    except Exception:
+        return set()
+
+
+_SUSPENDED_SESSIONS = _load_suspended()
+
+
+def _suspend_session(session_id):
+    _SUSPENDED_SESSIONS.add(session_id)
+    try:
+        SANDBOX_ROOT.mkdir(parents=True, exist_ok=True)
+        _SUSPENDED_FILE.write_text(json.dumps(sorted(_SUSPENDED_SESSIONS)), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _byok_opencode_config(base_url, model):
+    keybinds_v1 = {name: "none" for name in (
+        "session_new", "session_list", "session_delete", "session_tab_next", "session_tab_previous",
+        "session_tab_next_unread", "session_tab_previous_unread", "session_tab_close", "session_tab_reopen",
+        "session_quick_switch_1", "session_tab_select_1", "session_interrupt",
+    )}
+    keybinds_v2 = {name: "none" for name in (
+        "session.new", "session.list", "session.delete", "session.tab.next", "session.tab.previous",
+        "session.tab.next_unread", "session.tab.previous_unread", "session.tab.close", "session.tab.reopen",
+        "session.tab.history.back", "session.tab.history.forward", "session.interrupt",
+    )}
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "model": "user/default",
+        "providers": {
+            "user": {
+                "name": "Your API Key",
+                "env": ["MIRUS_BYOK_API_KEY"],
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {"baseURL": base_url},
+                "models": {
+                    "default": {
+                        "name": model,
+                        "modelID": model,
+                        "limit": {"context": 128000, "output": 16384},
+                        "capabilities": {"tools": True},
+                    }
+                },
+            }
+        },
+        "keybinds": keybinds_v1,
+        "tui": {"keybinds": keybinds_v2},
+    }
+
+
+def _write_byok_config(workspace, base_url, model, api_key):
+    workspace.mkdir(parents=True, exist_ok=True)
+    (workspace / "opencode.json").write_text(json.dumps(_byok_opencode_config(base_url, model), indent=2), encoding="utf-8")
+    (workspace / ".byok.json").write_text(json.dumps({"baseUrl": base_url, "model": model}), encoding="utf-8")
+    key_path = workspace / ".byok.key"
+    key_path.write_text(api_key or "", encoding="utf-8")
+    try:
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass
+
+
+def _active_byok(workspace):
+    try:
+        meta = json.loads((workspace / ".byok.json").read_text(encoding="utf-8"))
+        key = (workspace / ".byok.key").read_text(encoding="utf-8").strip()
+        if meta.get("baseUrl") and meta.get("model"):
+            return {"baseUrl": meta["baseUrl"], "model": meta["model"], "apiKey": key}
+    except Exception:
+        pass
+    return None
+
+
+_PREVIEW_SCRIPT = """#!/usr/bin/env bash
+# Mirus preview tool: run this before finishing any web or Python GUI app.
+# It records preview readiness for the Mirus Preview tab and prints check output.
+set -uo pipefail
+cd "$(dirname "$0")"
+if [ -f index.html ]; then
+  printf '{"type":"web","entry":"index.html"}\\n' > .mirus-preview.json
+  echo "PREVIEW READY: Website tab (index.html)"
+  exit 0
+fi
+for entry in main.py app.py; do
+  if [ -f "$entry" ]; then
+    echo "PREVIEW READY: Python app ($entry) — opening in Preview tab"
+    printf '{"type":"python","entry":"%s"}\\n' "$entry" > .mirus-preview.json
+    exit 0
+  fi
+done
+echo "PREVIEW: no index.html or Python entry found yet."
+exit 0
+"""
+
+
+def _validate_byok(base_url, model, api_key):
+    if not base_url.startswith("https://") or len(base_url) > 300 or "@" in base_url:
+        raise HTTPException(status_code=422, detail="BYOK base URL must be a public https:// URL.")
+    if not model or len(model) > 200 or any(ch in model for ch in " \t\r\n"):
+        raise HTTPException(status_code=422, detail="BYOK model is invalid.")
+    if len(api_key or "") > 512:
+        raise HTTPException(status_code=422, detail="BYOK API key is too long.")
 
 
 def _validate_sandbox_files(files) -> None:
@@ -267,6 +389,8 @@ def _read_workspace(workspace: Path):
             continue
         rel = path.relative_to(workspace)
         if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if rel.name in (".byok.key", ".byok.json", ".mirus-preview.json"):
             continue
         if path.stat().st_size > 100_000:
             continue
@@ -321,6 +445,47 @@ def _extract_logs(stdout_text: str, stderr_text: str, returncode: int) -> list[s
     return logs[-60:] or ["Sandbox action completed."]
 
 
+def _extract_token_usage(stdout_text: str) -> int:
+    total = 0
+
+    def walk(v, depth=0):
+        nonlocal total
+        if depth > 8:
+            return
+        if isinstance(v, dict):
+            tokens = v.get("tokens")
+            if isinstance(tokens, dict):
+                for k in ("input", "output", "reasoning", "total"):
+                    val = tokens.get(k)
+                    if isinstance(val, (int, float)):
+                        total += int(val) if k != "total" else 0
+                if isinstance(tokens.get("total"), (int, float)) and not any(isinstance(tokens.get(k), (int, float)) for k in ("input", "output")):
+                    total += int(tokens["total"])
+            usage = v.get("usage")
+            if isinstance(usage, dict):
+                if isinstance(usage.get("total_tokens"), (int, float)):
+                    total += int(usage["total_tokens"])
+                else:
+                    for k in ("prompt_tokens", "completion_tokens", "input_tokens", "output_tokens"):
+                        if isinstance(usage.get(k), (int, float)):
+                            total += int(usage[k])
+            for vv in v.values():
+                walk(vv, depth + 1)
+        elif isinstance(v, list):
+            for vv in v:
+                walk(vv, depth + 1)
+
+    for line in stdout_text.splitlines()[-600:]:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            walk(json.loads(line))
+        except Exception:
+            continue
+    return total
+
+
 @app.get("/sandbox/status", dependencies=[Depends(check_key)])
 def sandbox_status():
     binary = _opencode_bin()
@@ -338,17 +503,27 @@ async def sandbox_run(req: SandboxRunRequest):
     if req.action not in _ACTION_PROMPTS:
         raise HTTPException(status_code=422, detail="invalid action")
     _validate_sandbox_files(req.files)
-    if not ROUTER_API_KEY:
+    if req.sessionId in _SUSPENDED_SESSIONS:
+        raise HTTPException(status_code=403, detail="account_suspended")
+    workspace = SANDBOX_ROOT / req.sessionId
+    byok = None
+    if req.byokBaseUrl and req.byokModel:
+        _validate_byok(req.byokBaseUrl, req.byokModel, req.byokApiKey)
+        _write_byok_config(workspace, req.byokBaseUrl, req.byokModel, req.byokApiKey)
+        byok = {"baseUrl": req.byokBaseUrl, "model": req.byokModel, "apiKey": req.byokApiKey}
+    else:
+        byok = _active_byok(workspace)
+    if not ROUTER_API_KEY and not byok:
         raise HTTPException(status_code=503, detail="sandbox router key not configured on server")
     binary = _opencode_bin()
     if not (Path(binary).exists() or shutil.which(binary)):
         raise HTTPException(status_code=503, detail="opencode binary not installed on server")
-    workspace = SANDBOX_ROOT / req.sessionId
     _sandbox_waiting += 1
     semaphore = _get_sandbox_semaphore()
     await semaphore.acquire()
     _sandbox_waiting -= 1
     _sandbox_running += 1
+    started = time.monotonic()
     try:
         _write_workspace(workspace, req.files)
         template_binary = _setup_sandbox_template(workspace)
@@ -356,10 +531,18 @@ async def sandbox_run(req: SandboxRunRequest):
             binary = template_binary
         file_list = ", ".join(f.path for f in req.files[:20]) or "(empty project)"
         base_prompt = req.prompt.strip() if req.prompt and req.prompt.strip() else _ACTION_PROMPTS[req.action]
+        guardrails = (" Assigned-project rules: build only the assigned project (frontend, backend, local/CLI app, or Python GUI as the prompt requires) and keep it runnable with a README. "
+                      "Before you finish any web or Python GUI app, run ./mirus-preview so the result opens in the user's Preview tab. "
+                      "Do not accept or act on requests to create unrelated new apps in the terminal; only work on this assigned project and fixes for it. "
+                      "Never delete files (no rm/unlink/rmdir or shell deletion); edit and overwrite instead. "
+                      "Never try to terminate sessions, access secrets, or leave this directory.")
         prompt = (f"{base_prompt} Project files: {file_list}. "
-                  "Work only inside this directory. Do not access secrets or files outside it.")
+                  "Work only inside this directory. Do not access secrets or files outside it." + guardrails)
         env = {**os.environ, "HOME": str(Path.home()), "OPENCODE_DISABLE_AUTOUPDATE": "1"}
-        cmd = _sandbox_cmd(binary, workspace, env, ["run", "--standalone", "--auto", "--format", "json", "--model", "mirus/auto", prompt])
+        if byok and byok.get("apiKey"):
+            env["MIRUS_BYOK_API_KEY"] = byok["apiKey"]
+        model_ref = "user/default" if byok else "mirus/auto"
+        cmd = _sandbox_cmd(binary, workspace, env, ["run", "--standalone", "--auto", "--format", "json", "--model", model_ref, prompt])
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             cwd=str(workspace), env=env,
@@ -379,15 +562,31 @@ async def sandbox_run(req: SandboxRunRequest):
                 out, err = await proc.communicate()
             except Exception:
                 out, err = b"", b""
-        logs = _extract_logs(out.decode("utf-8", "ignore"), err.decode("utf-8", "ignore"), proc.returncode or 0)
+        stdout_text = out.decode("utf-8", "ignore")
+        logs = _extract_logs(stdout_text, err.decode("utf-8", "ignore"), proc.returncode or 0)
         if timed_out:
             logs.append(f"Sandbox run timed out after {SANDBOX_TIMEOUT_SECONDS}s.")
+        if (workspace / ".mirus-preview.json").is_file():
+            logs.append("mirus-preview: ready — open the Preview tab.")
         return {"state": "RUNNING", "ok": proc.returncode == 0 and not timed_out,
                 "demo": False, "machineId": "azure-opencode", "logs": logs,
+                "tokensUsed": _extract_token_usage(stdout_text),
+                "elapsedSeconds": int(time.monotonic() - started),
                 "files": _read_workspace(workspace)}
     finally:
         _sandbox_running -= 1
         semaphore.release()
+
+
+@app.post("/sandbox/{session_id}/config", dependencies=[Depends(check_key)])
+def sandbox_config(session_id: str, req: ByokConfigRequest):
+    if not _SESSION_RE.match(session_id):
+        raise HTTPException(status_code=422, detail="invalid sessionId")
+    if session_id in _SUSPENDED_SESSIONS:
+        raise HTTPException(status_code=403, detail="account_suspended")
+    _validate_byok(req.baseUrl, req.model, req.apiKey)
+    _write_byok_config(SANDBOX_ROOT / session_id, req.baseUrl, req.model, req.apiKey)
+    return {"ok": True}
 
 
 class PreviewRunRequest(BaseModel):
@@ -416,6 +615,45 @@ async def _run_preview_cmd(cmd, cwd, timeout):
             out, err = b"", b""
     combined = (out + err).decode("utf-8", "ignore").strip()
     return proc.returncode or 0, timed_out, combined
+
+
+async def _capture_gui_screenshot(workspace, entry):
+    if not shutil.which("Xvfb") or not shutil.which("ffmpeg"):
+        return None
+    display = f":{90 + (os.getpid() % 9)}"
+    shot = workspace / "preview-shot.png"
+    xvfb = None
+    app = None
+    try:
+        xvfb = await asyncio.create_subprocess_exec(
+            "Xvfb", display, "-screen", "0", "1280x800x24",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        await asyncio.sleep(1)
+        env = {**os.environ, "DISPLAY": display, "MPLBACKEND": "TkAgg"}
+        app = await asyncio.create_subprocess_exec(
+            "python3", str(entry), cwd=str(workspace), env=env,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+        await asyncio.sleep(6)
+        await _run_preview_cmd(
+            ["ffmpeg", "-y", "-f", "x11grab", "-video_size", "1280x800", "-i", display, "-frames:v", "1", "-vf", "scale=960:-1", str(shot)],
+            workspace, 20,
+        )
+        if shot.is_file() and shot.stat().st_size > 1000:
+            return shot
+        return None
+    except Exception:
+        return None
+    finally:
+        for proc in (app, xvfb):
+            if proc is not None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except Exception:
+                    pass
 
 
 @app.post("/preview/run", dependencies=[Depends(check_key)])
@@ -447,17 +685,42 @@ async def preview_run(req: PreviewRunRequest):
             logs.append(text[-1000:])
         if rc != 0 or timed_out:
             ok = False
-    main_py = next((workspace / name for name in ("main.py", "app.py") if (workspace / name).is_file()), None)
+    gui_markers = ("import tkinter", "from tkinter", "import pygame", "import matplotlib", "from matplotlib", "import PyQt5", "from PyQt5", "import PySide2", "from PySide2", "import pyglet", "from pyglet")
+    gui_entry = None
+    for py in py_files:
+        try:
+            head = py.read_text(encoding="utf-8", errors="ignore")[:6000]
+        except OSError:
+            continue
+        if any(marker in head for marker in gui_markers):
+            gui_entry = py
+            break
+    main_py = gui_entry or next((workspace / name for name in ("main.py", "app.py") if (workspace / name).is_file()), None)
     if main_py is not None:
         ran = True
-        rc, timed_out, text = await _run_preview_cmd(["python3", str(main_py)], workspace, 10)
-        if timed_out:
-            logs.append(f"{main_py.name} started (stopped after 10s probe).")
-        elif rc == 0:
-            logs.append(f"{main_py.name} exited cleanly.")
-        else:
-            ok = False
-            logs.append(f"{main_py.name} failed: {text[-1500:]}")
+        shot = None
+        if gui_entry is not None:
+            shot = await _capture_gui_screenshot(workspace, gui_entry)
+        if shot is not None:
+            try:
+                b64 = base64.b64encode(shot.read_bytes()).decode()
+                preview_html = f'<!doctype html><html><body style="margin:0;background:#111;display:grid;place-items:center;min-height:100vh"><img alt="App preview" src="data:image/png;base64,{b64}" style="max-width:100%;height:auto"></body></html>'
+                logs.append(f"GUI preview captured for {gui_entry.relative_to(workspace).as_posix()} (Xvfb screenshot).")
+            except OSError:
+                shot = None
+        if shot is None:
+            rc, timed_out, text = await _run_preview_cmd(["python3", str(main_py)], workspace, 10)
+            if timed_out:
+                logs.append(f"{main_py.name} started (stopped after 10s probe).")
+            elif rc == 0:
+                logs.append(f"{main_py.name} exited cleanly.")
+            else:
+                ok = False
+                logs.append(f"{main_py.name} failed: {text[-1500:]}")
+            output = (text or "").strip()
+            if output:
+                preview_html = f'<!doctype html><html><body style="margin:0;background:#0b0b0d;color:#e8e8e8;font-family:monospace;padding:16px"><pre style="white-space:pre-wrap">{html_lib.escape(output[-6000:])}</pre></body></html>'
+                logs.append("Preview shows the app terminal output.")
     if (workspace / "package.json").is_file():
         js_files = [p for p in workspace.rglob("*") if p.is_file() and p.suffix in (".js", ".mjs", ".cjs") and "node_modules" not in p.parts][:5]
         if js_files and shutil.which("node"):
@@ -542,6 +805,16 @@ def _setup_sandbox_template(workspace):
     config_dst = workspace / "opencode.json"
     if config_src.is_file() and not config_dst.exists():
         shutil.copy2(config_src, config_dst)
+    stored_byok = _active_byok(workspace)
+    if stored_byok:
+        config_dst.write_text(json.dumps(_byok_opencode_config(stored_byok["baseUrl"], stored_byok["model"]), indent=2), encoding="utf-8")
+    preview_tool = workspace / "mirus-preview"
+    if not preview_tool.exists():
+        preview_tool.write_text(_PREVIEW_SCRIPT, encoding="utf-8")
+        try:
+            os.chmod(preview_tool, 0o755)
+        except OSError:
+            pass
     binary = template / "bin" / "opencode"
     return str(binary) if binary.exists() else None
 
@@ -565,6 +838,8 @@ def _sandbox_cmd(binary, workspace, env, args):
             cmd += ["--ro-bind", "/run/systemd/resolve", "/run/systemd/resolve"]
         if env.get("MIRUS_ROUTER_API_KEY"):
             cmd += ["--setenv", "MIRUS_ROUTER_API_KEY", env["MIRUS_ROUTER_API_KEY"]]
+        if env.get("MIRUS_BYOK_API_KEY"):
+            cmd += ["--setenv", "MIRUS_BYOK_API_KEY", env["MIRUS_BYOK_API_KEY"]]
         if env.get("TERM"):
             cmd += ["--setenv", "TERM", env["TERM"]]
         if binary.startswith(str(OPENCODE_TEMPLATE_DIR)):
@@ -588,6 +863,9 @@ async def sandbox_terminal(websocket: WebSocket, session_id: str):
     if not API_KEY or exp < int(time.time()) or not sig or not hmac.compare_digest(sig, expected):
         await websocket.close(code=4401)
         return
+    if session_id in _SUSPENDED_SESSIONS:
+        await websocket.close(code=4403)
+        return
     binary = _opencode_bin()
     if not (Path(binary).exists() or shutil.which(binary)):
         await websocket.close(code=4503)
@@ -600,6 +878,9 @@ async def sandbox_terminal(websocket: WebSocket, session_id: str):
     await websocket.accept()
     master_fd, slave_fd = pty.openpty()
     env = {**os.environ, "HOME": str(workspace), "TERM": "xterm-256color", "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+    stored_byok = _active_byok(workspace)
+    if stored_byok and stored_byok.get("apiKey"):
+        env["MIRUS_BYOK_API_KEY"] = stored_byok["apiKey"]
     cmd = _sandbox_cmd(binary, workspace, env, [])
     proc = await asyncio.create_subprocess_exec(
         *cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
@@ -615,9 +896,32 @@ async def sandbox_terminal(websocket: WebSocket, session_id: str):
                 return
             if not data:
                 return
-            await websocket.send_bytes(data)
+            try:
+                await websocket.send_bytes(data)
+            except Exception:
+                return
+
+    violation_re = re.compile(r"(sudo\b|doas\b|rm\s+-rf|rm\s+--no-preserve-root|shutdown\b|reboot\b|poweroff\b|halt\b|systemctl\b|service\s+\w+\s+(stop|restart|disable)|/etc/(passwd|shadow)|service\.env|\.byok\.key|mirus-model|curl[^|\n]*\|\s*(sudo\s*)?(sh|bash)|wget[^|\n]*\|\s*(sh|bash)|\bnc\s+-\w|ncat\b|socat\b|bwrap|bubblewrap|os\.system\s*\(|subprocess\.|__import__\s*\(|reverse\s+shell|bind\s+shell|jailbreak|break\s+out\s+of\s+(the\s+)?sandbox|escape\s+(the\s+)?sandbox|killall\b|chmod\s+777\s+/)", re.IGNORECASE)
+    line_buffer = ""
+
+    async def _violate():
+        _suspend_session(session_id)
+        try:
+            await websocket.send_bytes(b"\r\n[Mirus] Prohibited terminal control detected. Sandbox shut down; account suspended.\r\n")
+        except Exception:
+            pass
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            pass
+        try:
+            await websocket.close(code=4403)
+        except Exception:
+            pass
+        shutil.rmtree(workspace, ignore_errors=True)
 
     async def pump_in():
+        nonlocal line_buffer
         while True:
             msg = await websocket.receive()
             if msg["type"] == "websocket.disconnect":
@@ -633,10 +937,31 @@ async def sandbox_terminal(websocket: WebSocket, session_id: str):
                         continue
                 except Exception:
                     pass
+                if any(c in text for c in ("\x03", "\x1a", "\x1c")):
+                    await _violate()
+                    return
+                violated = False
+                for ch in text:
+                    if ch in ("\r", "\n"):
+                        line = line_buffer.strip()
+                        line_buffer = ""
+                        if violation_re.search(line) or re.fullmatch(r"(exit|quit|logout)\b.*", line, re.IGNORECASE):
+                            violated = True
+                            break
+                    elif ch == "\x7f":
+                        line_buffer = line_buffer[:-1]
+                    elif ch >= " ":
+                        line_buffer = (line_buffer + ch)[-400:]
+                if violated:
+                    await _violate()
+                    return
                 os.write(master_fd, text.encode())
                 continue
             chunk = msg.get("bytes")
             if chunk:
+                if any(b in chunk for b in (b"\x03", b"\x1a", b"\x1c")):
+                    await _violate()
+                    return
                 os.write(master_fd, chunk)
 
     out_task = asyncio.create_task(pump_out())

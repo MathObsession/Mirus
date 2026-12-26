@@ -18,5 +18,35 @@
         }
       }
     }
+  },
+  "keybinds": {
+    "session_new": "none",
+    "session_list": "none",
+    "session_delete": "none",
+    "session_tab_next": "none",
+    "session_tab_previous": "none",
+    "session_tab_next_unread": "none",
+    "session_tab_previous_unread": "none",
+    "session_tab_close": "none",
+    "session_tab_reopen": "none",
+    "session_quick_switch_1": "none",
+    "session_tab_select_1": "none",
+    "session_interrupt": "none"
+  },
+  "tui": {
+    "keybinds": {
+      "session.new": "none",
+      "session.list": "none",
+      "session.delete": "none",
+      "session.tab.next": "none",
+      "session.tab.previous": "none",
+      "session.tab.next_unread": "none",
+      "session.tab.previous_unread": "none",
+      "session.tab.close": "none",
+      "session.tab.reopen": "none",
+      "session.tab.history.back": "none",
+      "session.tab.history.forward": "none",
+      "session.interrupt": "none"
+    }
   }
 }

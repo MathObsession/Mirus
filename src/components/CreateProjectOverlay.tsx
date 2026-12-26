@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Terminal as XTerm } from "@xterm/xterm";
 import type { FitAddon as FitAddonType } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { MdClose, MdPlayArrow } from "react-icons/md";
 import type { ProjectFile } from "@/lib/types";
+import { sandboxByokPayload } from "@/lib/byokVault";
 
 type Props = {
   files: ProjectFile[];
@@ -15,6 +16,20 @@ type Props = {
   onClose: () => void;
   onGenerateCode: () => void;
 };
+
+type UsageInfo = {
+  tokensUsedToday?: number;
+  tokenLimit?: number;
+  sandboxSecondsToday?: number;
+  sandboxLimitSeconds?: number;
+};
+
+function formatUsage(usage?: UsageInfo) {
+  if (!usage || typeof usage.tokensUsedToday !== "number") return null;
+  const hours = Math.floor((usage.sandboxSecondsToday ?? 0) / 3600);
+  const minutes = Math.floor(((usage.sandboxSecondsToday ?? 0) % 3600) / 60);
+  return `[usage] Tokens today ${usage.tokensUsedToday.toLocaleString()} / ${(usage.tokenLimit ?? 200000).toLocaleString()} · Sandbox time today ${hours}h ${minutes}m / 5h`;
+}
 
 function TerminalPane({ sessionId }: { sessionId: string }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -35,23 +50,24 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
       terminal.loadAddon(fitAddon);
       terminal.open(hostRef.current);
       fitAddon.fit();
-      setStatus("Requesting terminal…");
+      setStatus("Requesting agent…");
+      const byok = sandboxByokPayload();
       const tokenResponse = await fetch("/api/sandbox/terminal-token", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId }),
+        body: JSON.stringify({ sessionId, ...(byok ?? {}) }),
       });
       const tokenData = await tokenResponse.json().catch(() => ({})) as { url?: string; message?: string };
       if (disposed) return;
       if (!tokenResponse.ok || !tokenData.url) {
-        setStatus(tokenData.message ?? "Terminal unavailable.");
-        terminal.writeln("\r\nTerminal unavailable. Run OpenCode build instead.");
+        setStatus(tokenData.message ?? "Agent unavailable.");
+        terminal.writeln("\r\nAgent unavailable. Run OpenCode build instead.");
         return;
       }
       socket = new WebSocket(tokenData.url);
       socket.binaryType = "arraybuffer";
       socket.onopen = () => {
-        setStatus("Connected — live OpenCode session in your sandbox.");
+        setStatus("Connected — live OpenCode agent in your sandbox.");
         fitAddon?.fit();
         if (socket && terminal) socket.send(JSON.stringify({ type: "resize", cols: terminal.cols, rows: terminal.rows }));
       };
@@ -59,8 +75,21 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
         if (typeof event.data === "string") terminal?.write(event.data);
         else if (event.data instanceof ArrayBuffer) terminal?.write(new Uint8Array(event.data));
       };
-      socket.onerror = () => setStatus("Terminal connection error.");
-      socket.onclose = () => setStatus("Terminal disconnected.");
+      socket.onerror = () => setStatus("Agent connection error.");
+      socket.onclose = (event) => {
+        if (event.code === 4403) {
+          setStatus("Session terminated by the Mirus guard. This account is suspended.");
+          try { localStorage.setItem("mirus.suspended.v1", "1"); } catch { /* storage optional */ }
+          void fetch("/api/sandbox/report-abuse", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId }),
+            keepalive: true,
+          }).catch(() => undefined);
+        } else {
+          setStatus("Agent disconnected.");
+        }
+      };
       terminal.onData((data) => { if (socket?.readyState === WebSocket.OPEN) socket.send(data); });
       resizeObserver = new ResizeObserver(() => {
         fitAddon?.fit();
@@ -73,7 +102,7 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="create-terminal">
-      <div ref={hostRef} className="create-terminal-host" aria-label="OpenCode terminal" />
+      <div ref={hostRef} className="create-terminal-host" aria-label="OpenCode agent" />
       <p className="rail-help" style={{ margin: "6px 0 0" }}>{status}</p>
     </div>
   );
@@ -82,15 +111,15 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
 export default function CreateProjectOverlay({ files, sketchName, promptText, generatingCode, onClose, onGenerateCode }: Props) {
   const [draftFiles, setDraftFiles] = useState<ProjectFile[]>(files);
   const [prevFiles, setPrevFiles] = useState(files);
-  const [selectedPath, setSelectedPath] = useState(files[0]?.path ?? "");
   const [sessionId, setSessionId] = useState("");
-  const [logs, setLogs] = useState<string[]>(["OpenCode workspace ready. Generate starter files, run OpenCode, then Preview."]);
+  const [logs, setLogs] = useState<string[]>(["Agent ready. Your project prompt is sent to OpenCode automatically."]);
   const [busy, setBusy] = useState<"build" | "test" | "preview" | "commit" | "zip" | "chat" | null>(null);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [repo, setRepo] = useState("");
   const [result, setResult] = useState("");
   const [chatDraft, setChatDraft] = useState("");
-  const [activeTab, setActiveTab] = useState<"code" | "website" | "terminal">("code");
+  const [activeTab, setActiveTab] = useState<"agent" | "preview">("agent");
+  const autoRanRef = useRef(false);
 
   if (prevFiles !== files) {
     setPrevFiles(files);
@@ -110,17 +139,27 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
-  const selectedFile = useMemo(
-    () => draftFiles.find((file) => file.path === selectedPath) ?? draftFiles[0],
-    [draftFiles, selectedPath],
-  );
+  useEffect(() => {
+    if (!sessionId) return;
+    let disposed = false;
+    const ping = (phase: "open" | "close") => {
+      void fetch("/api/sandbox/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, phase }),
+        keepalive: phase === "close",
+      }).catch(() => undefined);
+    };
+    ping("open");
+    const timer = window.setInterval(() => { if (!disposed && !document.hidden) ping("open"); }, 30_000);
+    return () => { disposed = true; window.clearInterval(timer); ping("close"); };
+  }, [sessionId]);
 
   function appendLogs(lines: string[]) {
     setLogs((current) => [...current, ...lines].slice(-80));
   }
 
   function validateDraft(): string | null {
-    if (!draftFiles.length) return "No files yet. Generate starter files first.";
     if (draftFiles.length > 100) return "Too many files (max 100).";
     let total = 0;
     for (const file of draftFiles) {
@@ -131,25 +170,25 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
     return null;
   }
 
-  async function runAgent(action: "build" | "test") {
+  async function runAgent(action: "build" | "test", promptOverride?: string) {
     const problem = validateDraft();
     if (problem) { appendLogs([problem]); return; }
     if (!sessionId) return;
     setBusy(action);
     appendLogs([`> OpenCode ${action} on the Azure sandbox…`]);
     try {
+      const byok = sandboxByokPayload();
       const response = await fetch("/api/sandbox", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, files: draftFiles, sessionId }),
+        body: JSON.stringify({ action, files: draftFiles, sessionId, ...(promptOverride ? { prompt: promptOverride } : {}), ...(byok ?? {}) }),
       });
-      const data = await response.json() as { ok?: boolean; logs?: string[]; files?: ProjectFile[]; message?: string };
+      const data = await response.json() as { ok?: boolean; logs?: string[]; files?: ProjectFile[]; message?: string; usage?: UsageInfo };
       if (!response.ok) throw new Error(data.message ?? `OpenCode run failed (${response.status}).`);
-      if (data.files?.length) {
-        setDraftFiles(data.files);
-        setSelectedPath(data.files[0]?.path ?? "");
-      }
+      if (data.files?.length) setDraftFiles(data.files);
       appendLogs(data.logs?.length ? data.logs : [`OpenCode ${action} ${data.ok === false ? "reported problems" : "completed"}.`]);
+      const usageLine = formatUsage(data.usage);
+      if (usageLine) appendLogs([usageLine]);
     } catch (error) {
       appendLogs([error instanceof Error ? error.message : "OpenCode run failed."]);
     } finally {
@@ -157,9 +196,32 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
     }
   }
 
+  useEffect(() => {
+    if (!sessionId || !promptText || autoRanRef.current) return;
+    const storageKey = `mirus.autorun.${sessionId}.${promptText.length}.${promptText.slice(0, 48)}`;
+    try {
+      if (localStorage.getItem(storageKey)) { autoRanRef.current = true; return; }
+      localStorage.setItem(storageKey, "1");
+    } catch { /* storage optional; ref still guards this mount */ }
+    autoRanRef.current = true;
+    const frame = window.requestAnimationFrame(() => {
+      appendLogs(["> Sending your project prompt to the OpenCode agent…"]);
+      void (async () => {
+        await runAgent("build", promptText);
+        await runPreview();
+      })();
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, promptText]);
+
   async function sendChat() {
     const message = chatDraft.trim();
     if (!message || busy !== null) return;
+    if (/\b(delete|erase|wipe|rm\s+-rf|remove\s+(all|everything|the\s+files?))\b/i.test(message)) {
+      appendLogs(["[guard] Deletion requests are disabled in the sandbox. Ask for edits that keep existing files."]);
+      return;
+    }
     const problem = validateDraft();
     if (problem) { appendLogs([problem]); return; }
     if (!sessionId) return;
@@ -167,18 +229,18 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
     setChatDraft("");
     appendLogs([`> ${message}`]);
     try {
+      const byok = sandboxByokPayload();
       const response = await fetch("/api/sandbox", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "test", prompt: message, files: draftFiles, sessionId }),
+        body: JSON.stringify({ action: "test", prompt: message, files: draftFiles, sessionId, ...(byok ?? {}) }),
       });
-      const data = await response.json() as { ok?: boolean; logs?: string[]; files?: ProjectFile[]; message?: string };
+      const data = await response.json() as { ok?: boolean; logs?: string[]; files?: ProjectFile[]; message?: string; usage?: UsageInfo };
       if (!response.ok) throw new Error(data.message ?? `OpenCode chat failed (${response.status}).`);
-      if (data.files?.length) {
-        setDraftFiles(data.files);
-        setSelectedPath(data.files[0]?.path ?? "");
-      }
+      if (data.files?.length) setDraftFiles(data.files);
       appendLogs(data.logs?.length ? data.logs : ["OpenCode completed your request."]);
+      const usageLine = formatUsage(data.usage);
+      if (usageLine) appendLogs([usageLine]);
     } catch (error) {
       appendLogs([error instanceof Error ? error.message : "OpenCode chat failed."]);
     } finally {
@@ -190,7 +252,7 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
     const problem = validateDraft();
     if (problem) { appendLogs([problem]); return; }
     setBusy("preview");
-    appendLogs(["> Running preview checks on the Azure sandbox…"]);
+    appendLogs(["> Running preview on the Azure sandbox…"]);
     try {
       const response = await fetch("/api/preview", {
         method: "POST",
@@ -200,7 +262,7 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
       const data = await response.json() as { ok?: boolean; logs?: string[]; previewHtml?: string | null; message?: string };
       if (!response.ok) throw new Error(data.message ?? `Preview failed (${response.status}).`);
       setPreviewHtml(data.previewHtml ?? null);
-      if (data.previewHtml) setActiveTab("website");
+      if (data.previewHtml) setActiveTab("preview");
       appendLogs((data.logs?.length ? data.logs : ["Preview check completed."]).map((line) => `[preview] ${line}`));
     } catch (error) {
       appendLogs([error instanceof Error ? error.message : "Preview failed."]);
@@ -268,89 +330,64 @@ export default function CreateProjectOverlay({ files, sketchName, promptText, ge
       <div className="create-overlay-head">
         <div>
           <div className="eyebrow">CREATE PROJECT · {sketchName || "UNTITLED SKETCH"}</div>
-          <h2 style={{ margin: "4px 0 0", fontSize: 20 }}>OpenCode workspace</h2>
+          <h2 style={{ margin: "4px 0 0", fontSize: 20 }}>OpenCode sandbox</h2>
         </div>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Close create project"><MdClose size={20} /></button>
       </div>
       <div className="create-tabs" role="tablist" aria-label="Workspace views">
-        <button type="button" role="tab" aria-selected={activeTab === "code"} className={`create-tab${activeTab === "code" ? " active" : ""}`} onClick={() => setActiveTab("code")}>Code</button>
-        <button type="button" role="tab" aria-selected={activeTab === "website"} className={`create-tab${activeTab === "website" ? " active" : ""}`} onClick={() => setActiveTab("website")}>Website</button>
-        <button type="button" role="tab" aria-selected={activeTab === "terminal"} className={`create-tab${activeTab === "terminal" ? " active" : ""}`} onClick={() => setActiveTab("terminal")}>Terminal</button>
+        <button type="button" role="tab" aria-selected={activeTab === "agent"} className={`create-tab${activeTab === "agent" ? " active" : ""}`} onClick={() => setActiveTab("agent")}>Agent</button>
+        <button type="button" role="tab" aria-selected={activeTab === "preview"} className={`create-tab${activeTab === "preview" ? " active" : ""}`} onClick={() => setActiveTab("preview")}>Preview</button>
       </div>
-      <div className={activeTab === "website" ? "create-overlay-body website-only" : activeTab === "terminal" ? "create-overlay-body terminal-only" : "create-overlay-body"}>
-        <div className="create-files">
-          <div className="create-actions">
-            <button type="button" className="primary-button" onClick={onGenerateCode} disabled={generatingCode || busy !== null}><MdPlayArrow size={14} /> {generatingCode ? "Generating files…" : "Generate starter files"}</button>
-            <button type="button" className="outline-button" onClick={() => void runAgent("build")} disabled={busy !== null || !draftFiles.length}>Run OpenCode build</button>
-            <button type="button" className="outline-button" onClick={() => void runAgent("test")} disabled={busy !== null || !draftFiles.length}>Run checks</button>
-            <button type="button" className="outline-button" onClick={() => void runPreview()} disabled={busy !== null || !draftFiles.length}>Preview</button>
-          </div>
-          {draftFiles.length ? (
-            <>
-              <div className="create-file-list" role="listbox" aria-label="Project files">
-                {draftFiles.map((file) => (
-                  <button
-                    key={file.path}
-                    type="button"
-                    className="outline-button"
-                    style={{ justifyContent: "flex-start", background: selectedFile?.path === file.path ? "#ffffff" : undefined, borderColor: selectedFile?.path === file.path ? "#14181d" : undefined }}
-                    aria-pressed={selectedFile?.path === file.path}
-                    onClick={() => setSelectedPath(file.path)}
-                  >
-                    {file.path}
-                  </button>
-                ))}
-              </div>
-              {selectedFile && (
-                <textarea
-                  className="create-editor"
-                  value={selectedFile.content}
-                  aria-label={`Edit ${selectedFile.path}`}
-                  onChange={(event) => setDraftFiles((current) => current.map((file) => (file.path === selectedFile.path ? { ...file, content: event.target.value } : file)))}
-                  spellCheck={false}
-                />
-              )}
-            </>
-          ) : (
-            <p className="rail-help">No files yet. Generate starter files, then run OpenCode to build on them.</p>
-          )}
-          <form className="create-actions" onSubmit={(event) => { event.preventDefault(); void sendChat(); }}>
-            <input className="spark-input" style={{ flex: 1, minWidth: 160 }} value={chatDraft} onChange={(event) => setChatDraft(event.target.value)} placeholder="Message the OpenCode assistant…" aria-label="Message the OpenCode assistant" disabled={busy !== null || !draftFiles.length} />
-            <button type="submit" className="primary-button" disabled={busy !== null || !draftFiles.length || !chatDraft.trim()}>{busy === "chat" ? "Working…" : "Send"}</button>
-          </form>
-          <div className="prompt-block" role="log" aria-live="polite" style={{ maxHeight: 180, overflowY: "auto", flex: "none" }}>
-            {logs.map((line, index) => <div key={`${index}-${line.slice(0, 24)}`}>{line}</div>)}
-          </div>
-        </div>
-        {activeTab === "terminal" && <div className="create-terminal-pane"><TerminalPane sessionId={sessionId} /></div>}
-        <div className="create-side">
-          <section className="create-preview" aria-label="Project preview">
-            <div className="drawer-section-title">Preview</div>
-            {previewHtml ? (
-              <iframe title="Project preview" sandbox="allow-scripts" srcDoc={previewHtml} style={{ flex: 1, minHeight: 220, width: "100%", border: "1px solid var(--border-strong)", borderRadius: 12, background: "#ffffff" }} />
-            ) : (
-              <p className="rail-help" style={{ margin: 0 }}>Run Preview to check the project on the Azure sandbox. Static `index.html` apps render here; generated Next.js starters show check logs until they include a static entry.</p>
-            )}
-          </section>
-          <section className="create-commit" aria-label="Ship it">
-            <div className="drawer-section-title">Commit to GitHub</div>
-            <input
-              className="spark-input"
-              value={repo}
-              onChange={(event) => setRepo(event.target.value)}
-              placeholder="owner/repo"
-              aria-label="GitHub repository (owner/repo)"
-              autoComplete="off"
-            />
+      <div className="create-overlay-body">
+        {activeTab === "agent" ? (
+          <div className="create-agent-view">
             <div className="create-actions">
-              <button type="button" className="primary-button" onClick={() => void commitGithub()} disabled={busy !== null || !draftFiles.length}>{busy === "commit" ? "Committing…" : "Commit to GitHub"}</button>
+              <button type="button" className="primary-button" onClick={onGenerateCode} disabled={generatingCode || busy !== null}><MdPlayArrow size={14} /> {generatingCode ? "Generating files…" : "Generate starter files"}</button>
+              <button type="button" className="outline-button" onClick={() => void runAgent("build", promptText)} disabled={busy !== null}>Run OpenCode build</button>
+              <button type="button" className="outline-button" onClick={() => void runAgent("test")} disabled={busy !== null}>Run checks</button>
+              <button type="button" className="outline-button" onClick={() => void runPreview()} disabled={busy !== null}>Preview</button>
               <button type="button" className="outline-button" onClick={() => void downloadZip()} disabled={busy !== null || !draftFiles.length}>Download .ZIP</button>
               <button type="button" className="outline-button" onClick={() => void copyPrompt()}>Copy prompt</button>
             </div>
-            <p className="rail-help" style={{ margin: 0 }}>Commits use your GitHub sign-in (repo access). Sign out and back in once if GitHub asks again.</p>
+            <form className="create-actions" onSubmit={(event) => { event.preventDefault(); void sendChat(); }}>
+              <input className="spark-input" style={{ flex: 1, minWidth: 160 }} value={chatDraft} onChange={(event) => setChatDraft(event.target.value)} placeholder="Message the OpenCode agent about this project…" aria-label="Message the OpenCode agent" disabled={busy !== null} />
+              <button type="submit" className="primary-button" disabled={busy !== null || !chatDraft.trim()}>{busy === "chat" ? "Working…" : "Send"}</button>
+            </form>
+            <div className="prompt-block" role="log" aria-live="polite" style={{ maxHeight: 150, overflowY: "auto", flex: "none" }}>
+              {logs.map((line, index) => <div key={`${index}-${line.slice(0, 24)}`}>{line}</div>)}
+            </div>
+            <TerminalPane sessionId={sessionId} />
+          </div>
+        ) : (
+          <div className="create-preview-view">
+            <section className="create-preview" aria-label="Project preview">
+              <div className="drawer-section-title">Preview</div>
+              {previewHtml ? (
+                <iframe title="Project preview" sandbox="allow-scripts" srcDoc={previewHtml} style={{ flex: 1, minHeight: 300, width: "100%", border: "1px solid var(--border-strong)", borderRadius: 12, background: "#ffffff" }} />
+              ) : (
+                <p className="rail-help" style={{ margin: 0 }}>No preview yet. The agent runs the preview tool (`./mirus-preview`) when it finishes; web apps render here, Python GUI apps show a live screenshot, and local/CLI apps show their terminal output.</p>
+              )}
+            </section>
             {result && <p className="rail-help" style={{ margin: 0 }} role="status">{result}</p>}
-          </section>
-        </div>
+            <section className="create-commit" aria-label="Ship it">
+              <div className="drawer-section-title">Commit to GitHub</div>
+              <input
+                className="spark-input"
+                value={repo}
+                onChange={(event) => setRepo(event.target.value)}
+                placeholder="owner/repo"
+                aria-label="GitHub repository (owner/repo)"
+                autoComplete="off"
+              />
+              <div className="create-actions">
+                <button type="button" className="primary-button" onClick={() => void commitGithub()} disabled={busy !== null || !draftFiles.length}>{busy === "commit" ? "Committing…" : "Commit to GitHub"}</button>
+                <button type="button" className="outline-button" onClick={() => void downloadZip()} disabled={busy !== null || !draftFiles.length}>Download .ZIP</button>
+                <button type="button" className="outline-button" onClick={() => void copyPrompt()}>Copy prompt</button>
+              </div>
+              <p className="rail-help" style={{ margin: 0 }}>Commits use your GitHub sign-in (repo access). Sign out and back in once if GitHub asks again.</p>
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );

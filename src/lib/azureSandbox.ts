@@ -7,7 +7,11 @@ type AzureSandboxResult = {
   ok?: boolean;
   logs?: string[];
   files?: ProjectFile[];
+  tokensUsed?: number;
+  elapsedSeconds?: number;
 };
+
+export type SandboxByok = { byokBaseUrl: string; byokModel: string; byokApiKey: string };
 
 function sandboxConfig() {
   const baseUrl = process.env.AZURE_MODEL_URL?.replace(/\/$/, "");
@@ -19,7 +23,29 @@ export function azureSandboxConfigured() {
   return Boolean(sandboxConfig());
 }
 
-export async function runSandboxAction(action: SandboxAction, sessionId: string, files: ProjectFile[], prompt?: string) {
+export async function pushSandboxConfig(sessionId: string, byok: SandboxByok) {
+  const config = sandboxConfig();
+  if (!config) return false;
+  try {
+    const response = await fetch(`${config.baseUrl}/sandbox/${sessionId}/config`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": config.apiKey,
+        "ngrok-skip-browser-warning": "true",
+      },
+      body: JSON.stringify({ baseUrl: byok.byokBaseUrl, model: byok.byokModel, apiKey: byok.byokApiKey }),
+      signal: AbortSignal.timeout(30_000),
+      cache: "no-store",
+      redirect: "error",
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function runSandboxAction(action: SandboxAction, sessionId: string, files: ProjectFile[], prompt?: string, byok?: SandboxByok | null) {
   const config = sandboxConfig();
   if (!config) throw new Error("azure_sandbox_not_configured");
   let response: Response;
@@ -31,7 +57,7 @@ export async function runSandboxAction(action: SandboxAction, sessionId: string,
         "x-api-key": config.apiKey,
         "ngrok-skip-browser-warning": "true",
       },
-      body: JSON.stringify({ sessionId, action, files, ...(prompt ? { prompt } : {}) }),
+      body: JSON.stringify({ sessionId, action, files, ...(prompt ? { prompt } : {}), ...(byok ? { byokBaseUrl: byok.byokBaseUrl, byokModel: byok.byokModel, byokApiKey: byok.byokApiKey } : {}) }),
       signal: AbortSignal.timeout(570_000),
       cache: "no-store",
       redirect: "error",
@@ -53,6 +79,8 @@ export async function runSandboxAction(action: SandboxAction, sessionId: string,
     machineId: "azure-opencode",
     logs: data.logs ?? ["Azure sandbox action completed."],
     files: data.files,
+    tokensUsed: data.tokensUsed ?? 0,
+    elapsedSeconds: data.elapsedSeconds ?? 0,
   };
 }
 

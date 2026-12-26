@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { localProfileKey, readProfile } from "@/lib/localProfile";
 import { signOut } from "next-auth/react";
 import CreateProjectOverlay from "@/components/CreateProjectOverlay";
-import ControlRail from "@/components/ControlRail";
 import BlueprintCanvas from "@/components/BlueprintCanvas";
 import BlueprintChat from "@/components/BlueprintChat";
 import ComputeDrawer from "@/components/ComputeDrawer";
@@ -414,6 +413,7 @@ export default function Studio() {
           )) : <p className="rail-help">No sketches yet. Create one to start.</p>}
         </div>
         <div className="side-footer">
+          <button type="button" className="signout-button" onClick={() => setComputeOpen(true)}><MdTune size={15} /> Settings</button>
           <button type="button" className="signout-button" onClick={() => void signOut({ callbackUrl: "/" })}><MdLogout size={15} /> Sign out</button>
         </div>
         <button type="button" className="side-collapse" aria-label="Collapse history sidebar" onClick={() => setLeftCollapsed(true)}><MdChevronLeft size={13} /></button>
@@ -429,7 +429,8 @@ export default function Studio() {
     ) : (
       <aside className="side-right" aria-label="Controls and chat">
         <div className="side-right-controls">
-          <ControlRail mode={computeMode} health={health} quota={quota} primitiveCount={primitiveCount} beta={beta} onMode={chooseMode} onPrimitiveCount={(value) => { setPrimitiveCount(value); setSparkOverlay(null); setReport(null); resetProject(); }} onBeta={(value) => { setBeta(value); setReport(null); }} onOpenCompute={() => setComputeOpen(true)} />
+          <button type="button" className="outline-button" onClick={() => setComputeOpen(true)}><MdTune size={14} /> Settings</button>
+          <p className="rail-help" style={{ marginTop: 8 }}>Search space, code mode, and your API key live in Settings.</p>
         </div>
         <div className="side-right-chat">
           <BlueprintChat blueprint={blueprint} files={contextFiles} computeMode={computeMode} ollamaAvailable={health.ollamaAvailable} ollamaChatModel={health.ollamaChatModel} onEdit={setPendingEdit} />
@@ -442,7 +443,7 @@ export default function Studio() {
       <button aria-current={mobilePane === "report" ? "page" : undefined} onClick={() => setMobilePane("report")}><MdDescription size={16} /> App idea</button>
       <button aria-current={mobilePane === "chat" ? "page" : undefined} onClick={() => setMobilePane("chat")}><MdChat size={16} /> Chat</button>
     </nav>
-    {computeOpen && <ComputeDrawer health={health} mode={computeMode} quota={quota} onMode={chooseMode} onClose={() => setComputeOpen(false)} />}
+    {computeOpen && <ComputeDrawer health={health} mode={computeMode} quota={quota} primitiveCount={primitiveCount} beta={beta} onPrimitiveCount={(value) => { setPrimitiveCount(value); setSparkOverlay(null); setReport(null); resetProject(); }} onBeta={(value) => { setBeta(value); setReport(null); }} onMode={chooseMode} onClose={() => setComputeOpen(false)} />}
     {sandboxOpen && <SandboxDrawer files={contextFiles} onClose={() => setSandboxOpen(false)} onExport={() => void exportZip()} onSync={() => void syncLocal()} />}
     {newSketchOpen && (
       <div className="new-sketch-modal" role="dialog" aria-modal="true" aria-label="New sketch" onClick={() => setNewSketchOpen(false)}>

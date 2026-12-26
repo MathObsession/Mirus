@@ -50,9 +50,11 @@ fi
 if ! command -v ollama >/dev/null; then
   curl -fsSL https://ollama.com/install.sh | sh
 fi
-ollama pull qwen2.5:0.5b-instruct || true
+# No local draft model ships on the VM (cloud/BYOK only).
 
 sudo apt-get install -y -qq bubblewrap >/dev/null
+# Preview/GUI support: headless X server + screenshot tool + Python GUI libs.
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb ffmpeg python3-tk python3-pygame python3-matplotlib >/dev/null || true
 
 if [ ! -d /opt/opencode-sandbox-template/packages ]; then
   sudo mkdir -p /opt/opencode-sandbox-template

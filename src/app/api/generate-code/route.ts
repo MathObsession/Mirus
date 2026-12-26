@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
   if (securityError) return securityError;
   const body = await request.json().catch(() => ({})) as { mode?: string; blueprint?: Blueprint; files?: ProjectFile[]; customSpark?: string; byok?: ByokSettings };
   const mode = request.headers.get("x-compute-mode") ?? body.mode;
-  if (!mode || !["local-mac", "host-pool-7", "byok", "dell-9b"].includes(mode)) return NextResponse.json({ error: "invalid_mode", message: "Choose Local Mac, Host Pool, or BYOK." }, { status: 400 });
+  if (!mode || !["host-pool-7", "byok"].includes(mode)) return NextResponse.json({ error: "invalid_mode", message: "Choose Host Pool or BYOK in Settings." }, { status: 400 });
   if (!isBlueprint(body.blueprint) || !safeProjectFiles(body.files)) return NextResponse.json({ error: "invalid_request", message: "A valid blueprint and safe starter file tree are required." }, { status: 400 });
   if (typeof body.customSpark !== "undefined" && typeof body.customSpark !== "string") return NextResponse.json({ error: "invalid_custom_spark", message: "Custom Spark must be text." }, { status: 400 });
 

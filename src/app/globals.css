@@ -724,6 +724,11 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .create-terminal { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .create-terminal-host { flex: 1; min-height: 320px; border-radius: 12px; overflow: hidden; background: #0b0b0d; padding: 10px; }
 .create-terminal-host .xterm { height: 100%; }
+.create-overlay-body { grid-template-columns: 1fr !important; }
+.create-agent-view { min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.create-agent-view .create-terminal-pane { flex: 1; min-height: 300px; }
+.create-preview-view { min-height: 0; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.create-preview-view .create-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* Chat flow: start bubble, streamed agent lines, idea card */
 .chat-start { min-height: 320px; display: flex; align-items: center; justify-content: center; padding: 24px; }
