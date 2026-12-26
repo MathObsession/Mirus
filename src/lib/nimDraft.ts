@@ -10,7 +10,7 @@ function nimConfig() {
   return {
     apiKey,
     baseUrl: (process.env.NVIDIA_NIM_BASE_URL?.trim() || "https://integrate.api.nvidia.com/v1").replace(/\/$/, ""),
-    model: process.env.NVIDIA_NIM_MODEL?.trim() || "meta/llama-3.3-70b-instruct",
+    model: process.env.NVIDIA_NIM_MODEL?.trim() || "qwen/qwen4-35b-a3b",
   };
 }
 
@@ -35,7 +35,7 @@ export async function draftWithNim(topic: string, blueprint: Blueprint, avoidTit
     body: JSON.stringify({
       model: config.model,
       temperature: 0.45,
-      max_tokens: 500,
+      max_tokens: 1500,
       messages: [
         {
           role: "system",
@@ -47,7 +47,7 @@ export async function draftWithNim(topic: string, blueprint: Blueprint, avoidTit
         },
       ],
     }),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(90_000),
     cache: "no-store",
     redirect: "error",
   });
