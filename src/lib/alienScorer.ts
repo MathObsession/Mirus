@@ -95,21 +95,24 @@ export async function generateAlienCombination(topic: string, primitiveCount: nu
   const alien = await azureRequest<AlienScore>("/alien/score", { sets: candidates.map((candidate) => [...candidate.tokens].sort((a, b) => a - b)) }, 60_000);
   if (!alien || !Array.isArray(alien.unavailability) || alien.unavailability.length !== candidates.length) return null;
   const unavailability = candidates.map((_, index) => alien.unavailability[index] ?? 0);
-  const zCoherence = zScores(candidates.map((candidate) => candidate.coherence));
+  const coherences = candidates.map((candidate) => candidate.coherence);
+  const zCoherence = zScores(coherences);
   const zUnavailability = zScores(unavailability);
-  let bestIndex = -1;
+  // Alien fusion is pool-relative: rank candidates by (1-beta)*z(coherence)
+  // + beta*z(unavailability) over the sampled pool, then map the winner's
+  // pool percentiles onto the shared 0-100 score scale.
+  let bestIndex = 0;
   let bestFusion = -Infinity;
   for (let index = 0; index < candidates.length; index += 1) {
-    if (candidates[index].viabilityScore < 65) continue;
     const fusion = (1 - beta) * zCoherence[index] + beta * zUnavailability[index];
     if (fusion > bestFusion) {
       bestFusion = fusion;
       bestIndex = index;
     }
   }
-  if (bestIndex < 0) return null;
   const best = candidates[bestIndex];
-  const blindSpotScore = Math.max(5, Math.min(95, Math.round(50 + 50 * percentile(unavailability, unavailability[bestIndex]))));
+  const viabilityScore = Math.max(5, Math.min(95, Math.round(50 + 45 * percentile(coherences, coherences[bestIndex]))));
+  const blindSpotScore = Math.max(5, Math.min(95, Math.round(50 + 45 * percentile(unavailability, unavailability[bestIndex]))));
   const coreCount = best.names.length <= 3 ? 2 : 3;
   return {
     id: `alien-${[...best.tokens].sort((a, b) => a - b).join("-")}`,
@@ -117,7 +120,7 @@ export async function generateAlienCombination(topic: string, primitiveCount: nu
     corePrimitives: best.names.slice(0, coreCount),
     modularExtensions: best.names.slice(coreCount),
     domainTags: ["Engineering systems"],
-    viabilityScore: best.viabilityScore,
+    viabilityScore,
     blindSpotScore,
   };
 }

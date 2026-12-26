@@ -13,7 +13,10 @@ function looksLikeMechanisms(spark: string, blueprint: Blueprint) {
 function topicTitle(spark: string) {
   let text = spark.trim().replace(/^a practical web app for [^:]+:\s*/i, "");
   text = text.split(/\s+for\s+(students|people|users|parents|teachers|developers|small|elderly|senior|high school)/i)[0];
-  const words = text.split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
+  const stopTail = new Set(["in", "for", "on", "of", "the", "a", "an", "and", "to", "with"]);
+  const parts = text.split(/\s+/).filter(Boolean).slice(0, 8);
+  while (parts.length > 2 && stopTail.has(parts[parts.length - 1].toLowerCase())) parts.pop();
+  const words = parts.join(" ");
   return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : "";
 }
 
@@ -22,7 +25,7 @@ function fallbackTitle(spark: string, blueprint: Blueprint) {
   const domain = classifyProductDomain(spark);
   if (looksLikeMechanisms(spark, blueprint)) return blueprint.title;
   const derived = topicTitle(spark);
-  if (derived.split(/\s+/).filter(Boolean).length >= 3) return derived.slice(0, 64);
+  if (derived.split(/\s+/).filter(Boolean).length >= 2) return derived.slice(0, 64);
   // A domain-matched seed already has a specific title; prefer it over canned
   // titles so repeated generations don't collapse onto one generic name.
   if (domain !== "general" && blueprint.productDomain === domain) return blueprint.title;
